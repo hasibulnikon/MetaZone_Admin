@@ -109,6 +109,7 @@
     addons: 'M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z',
     addontools: 'M22 9V7h-2V5c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2v-2h-2V9h2zm-4 10H4V5h14v14zM6 13h5v4H6zm6-6h4v3h-4zM6 7h5v5H6zm6 4h4v6h-4z',
     apiann: 'M3 11v2h3l5 4V7L6 11H3zm13.5 1c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+    unified: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z',
     menu: 'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',
   };
   function icon(id) {
@@ -123,6 +124,7 @@
                ['API Provider Manager', [['ai', 'API Provider Manager'], ['apiann', 'API Provider Announcements']]],
                ['Licensing', [['payment', 'Payment info']]],
                ['Publishing', [['version', 'App version'], ['addons', 'Add-ons'], ['addontools', 'Addon Tools']]],
+               ['Unified Search', [['unified', 'Unified Library']]],
                ['Other tools', [['notices', 'Notices']]]];
   const TABS = NAV.flatMap(([, items]) => items);
   function shell() {
@@ -155,7 +157,7 @@
     app.replaceChildren(shellEl);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
     go(tab);
-    refreshRequestBadge(); setInterval(refreshRequestBadge, 60000);          // V5 Part 13: pending Developer Import requests -> badge on the Addon Tools nav button (read-only call)
+    refreshRequestBadge(); setInterval(refreshRequestBadge, 60000); refreshUnifiedBadge(); setInterval(refreshUnifiedBadge, 60000);          // V5 Part 13: pending Developer Import requests -> badge on the Addon Tools nav button (read-only call)
   }
   function setNavBadge(n) {
     const b = document.querySelector('.nav button[data-tab="addontools"]'); if (!b) return; let el = b.querySelector('.nav-badge');
@@ -180,7 +182,7 @@
     const old = document.getElementById('main');
     const main = h('div', { class: 'main', id: 'main' }, h('div', { class: 'skel' }, h('span', { class: 'spin' }), 'Loading…'));
     old.replaceWith(main);
-    const page = { overview: pageOverview, users: pageUsers, limits: pageLimits, pages: pagePages, addons: pageAddons, addontools: pageAddonTools, ai: pageAi, payment: pagePayment, notices: pageNotices, apiann: pageApiAnn, version: pageVersion }[id];
+    const page = { overview: pageOverview, users: pageUsers, limits: pageLimits, pages: pagePages, addons: pageAddons, addontools: pageAddonTools, unified: pageUnified, ai: pageAi, payment: pagePayment, notices: pageNotices, apiann: pageApiAnn, version: pageVersion }[id];
     page(main).catch((e) => main.replaceChildren(h('p', { class: 'warn' }, 'Error: ' + e.message)));
   }
 
@@ -191,6 +193,29 @@
     const ui = window.MZ_ADDON_TOOLS_UI;
     if (!ui || !window.MZ_ADDON_TOOLS) { main.replaceChildren(h('p', { class: 'warn' }, 'The Addon Tools screen files did not load (addon_tools_logic.js / addon_tools_admin.js).')); return; }
     await ui.mount(main, { h, rpc, toast, modal, fmt, fmtShort, sb, cfg, setNavBadge });
+  }
+
+  // ------------------------------------------------------- Unified Library (Unified Search Part 9)
+  // The screen lives in unified_admin.js / unified_logic.js; every action is an admin_unified_* database function (migration 0043) called with the admin's own session.
+  async function pageUnified(main) {
+    const ui = window.MZ_UNIFIED_UI;
+    if (!ui || !window.MZ_UNIFIED) { main.replaceChildren(h('p', { class: 'warn' }, 'The Unified Library screen files did not load (unified_logic.js / unified_admin.js).')); return; }
+    await ui.mount(main, { h, rpc, toast, modal, fmt, fmtShort, sb, cfg, setUnifiedBadge });
+  }
+  function setUnifiedBadge(n, parts) {                     // candidates to review + access requests waiting -> badge on the Unified Library nav button
+    const b = document.querySelector('.nav button[data-tab="unified"]'); if (!b) return; let el = b.querySelector('.nav-badge');
+    if (!(n > 0)) { if (el) el.remove(); b.title = 'Unified Library'; return; }
+    if (!el) { el = h('span', { class: 'badge premium nav-badge' }); b.append(el); }
+    const p = parts || {}; const t = [];
+    if (p.candidates > 0) t.push(p.candidates + ' candidate' + (p.candidates === 1 ? '' : 's') + ' to review');
+    if (p.requests > 0) t.push(p.requests + ' access request' + (p.requests === 1 ? '' : 's'));
+    el.textContent = String(n); b.title = 'Unified Library: ' + (t.length ? t.join(', ') : n + ' waiting');
+  }
+  async function refreshUnifiedBadge() {
+    let c = 0, r = 0;
+    try { const s = await rpc('admin_unified_library_stats'); c = Number(s && s.datasets && s.datasets.candidate) || 0; } catch (e) { /* 0043 not applied or offline */ }
+    try { const s = await rpc('admin_unified_access_get_settings'); r = Number(s && s.pending_requests) || 0; } catch (e) { /* 0044 not applied or offline */ }
+    setUnifiedBadge(c + r, { candidates: c, requests: r });
   }
 
   // -------------------------------------------------------------- overview
