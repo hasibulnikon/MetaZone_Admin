@@ -240,6 +240,8 @@
     return res.allowed_now === true ? { ok: true, kind: 'ok', refresh: true, text: 'Approved. ' + who + ' now has Developer Options.' }
       : { ok: true, kind: 'ok', refresh: true, text: 'Approved and saved as a personal ON, but ' + who + ' is NOT allowed right now: ' + developerReason(res.reason).text + '.' };
   }
+  const updateKind = (current, candidate) => { if (!current) return 'new'; const c = compareVersions(candidate, current); return c > 0 ? 'new' : c === 0 ? 'same' : 'lower'; };
+  const updateSummary = (name, current, next, files) => `Tool ${name}: current ${current ? 'v' + current : 'none'} → new v${next} (${files} files)`;
   function forceUpdateCall(t, version, reason) {                                   // version '' / null = clear
     const errors = []; const v = trim(version); const why = trim(reason);
     if (v) {
@@ -358,7 +360,7 @@
 
   // ------------------------------------------------------------------ audit
   const AUDIT_TEXT = {
-    tool_create: 'Tool created', tool_edit: 'Tool details edited', tool_publish: 'Tool published', tool_unpublish: 'Tool unpublished', tool_enable: 'Tool enabled', tool_disable: 'Tool disabled',
+    tool_create: 'Tool created', tool_edit: 'Tool details edited', tool_publish: 'Tool published', tool_unpublish: 'Tool unpublished', tool_enable: 'Tool enabled', tool_disable: 'Tool disabled', tool_deleted: 'Tool deleted',
     release_register: 'Release uploaded', release_set_current: 'Release made current', release_rollback: 'Rolled back', release_revoke: 'Release revoked', release_unrevoke: 'Release restored',
     access_plan: 'Plan access changed', access_user_set: 'User override set', access_user_clear: 'User override removed', force_update_set: 'Force update set', force_update_clear: 'Force update cleared',
     developer_import_set: 'Developer Options: personal setting changed',
@@ -392,9 +394,37 @@
   async function sha256Hex(buf, subtle) { const d = await (subtle || globalThis.crypto.subtle).digest('SHA-256', buf); return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join(''); }
   const confirmMatches = (typed, expected) => trim(typed) === String(expected);
 
+  // ------------------------------------------------------------------ delete a tool (Part 9, D8)
+  // No block of any kind: the administrator has full control, the only gate is typing the exact tool id.
+  const DELETE_RPC = 'admin_addon_tools_delete_tool';
+  const BUCKET = 'addon-tools';
+  function deleteFacts(t) {
+    const rel = isObj(t) && Array.isArray(t.releases) ? t.releases : [];
+    const st = toolStatus(t);
+    return { tool_id: t.tool_id, name: t.name, releases: rel.length, files: rel.filter((r) => r && r.storage_path).length,
+      published: t.published === true, live: st.key === 'live', status: st.label,
+      overrides: Array.isArray(t.user_access) ? t.user_access.length : 0 };
+  }
+  function deleteCall(t, typed) {
+    if (!isObj(t) || typeof t.tool_id !== 'string') return { ok: false, errors: ['Unknown tool.'] };
+    if (!confirmMatches(typed, t.tool_id)) return { ok: false, errors: ['Type the tool id exactly: ' + t.tool_id] };
+    return { ok: true, errors: [], rpc: DELETE_RPC, args: { p_tool_id: t.tool_id, p_confirm: t.tool_id } };
+  }
+  const parseDeleteResult = (res) => ({ ok: isObj(res) && res.ok === true, releases: isObj(res) ? Number(res.releases) || 0 : 0,
+    paths: isObj(res) && Array.isArray(res.paths) ? res.paths.filter((x) => typeof x === 'string' && x) : [] });
+  const chunk = (arr, n) => { const size = n > 0 ? n : 100; const out = []; for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size)); return out; };
+  // result of the Storage clean-up: { removed:n, gone:n (were already missing), failed:[paths] } -> toast text
+  function cleanupMessage(toolName, r) {
+    const failed = r.failed || []; const done = (r.removed || 0) + (r.gone || 0);
+    if (failed.length) return { error: true, text: `${toolName}: database record deleted, ${done} file${done === 1 ? '' : 's'} removed, ${failed.length} could not be removed: ${failed.join(', ')}` };
+    if (!done) return { error: false, text: `${toolName} deleted. It had no files in storage.` };
+    return { error: false, text: `${toolName} deleted. ${r.removed || 0} file${r.removed === 1 ? '' : 's'} removed` + (r.gone ? `, ${r.gone} already gone.` : '.') };
+  }
+
   return { TOOL_ID_RE, VERSION_RE, LIMITS, EDGE_FUNCTION, parseVersion, compareVersions, validateToolDraft, upsertCall, validatePublishInput,
     toolStatus, publicationState, accessSummary, publishBlockers, currentRelease, releaseLabels, selectKind, setCurrentCall, revokeCall, stateCall, planCall, userAccessCall, developerImportCall, developerSettingsCall, requestStatus, developerRequestListCall, developerRequestDecisionCall, parseDeveloperRequests, parseDeveloperRequestSummary, developerRequestNotice, interpretDecision, parseDeveloperSettings, developerSettingsSummary, developerReason, developerImportBadge, parseDeveloperStates, parseDeveloperList, forceUpdateCall,
     isStaleError, isMissingRpcError, isForbiddenError, describeRpcError, confirmedRevision, parseTools,
     edgeUrl, callEdge, edgeJson, publishEdge, publishForm, describeEdgeFailure, describePublishSuccess, releaseMeta, planStates, planText, recoverRequest, describeKeyInfo, warningText,
-    auditLine, filterAudit, fmtBytes, shortHash, sha256Hex, confirmMatches };
+    auditLine, filterAudit, fmtBytes, shortHash, sha256Hex, confirmMatches, updateKind, updateSummary,
+    DELETE_RPC, BUCKET, deleteFacts, deleteCall, parseDeleteResult, chunk, cleanupMessage };
 });

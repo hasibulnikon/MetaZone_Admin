@@ -61,14 +61,14 @@
     function draw() {
       const kids = [];
       kids.push(h('div', { class: 'toolbar' }, h('h2', {}, 'Addon Tools'),
-        h('span', { class: 'seg', role: 'group', 'aria-label': 'View' }, [['tools', 'Tools'], ['developer', 'Developer Options'], ['audit', 'Audit log']].map(([v, l]) => h('button', { type: 'button', class: v === view ? 'on' : '', 'data-view': v, onclick: () => { view = v; if (v === 'tools') sel = null; if (v === 'developer') devLoad(); draw(); } }, l, v === 'developer' && dev.summary && dev.summary.count ? h('span', { class: 'badge premium at-count', title: 'Pending access requests' }, String(dev.summary.count)) : null))),
-        btn('Signing key', checkKey, 'small', { id: 'at-key' }), btn('Refresh', async () => { await reload(); toast('Reloaded.'); }, 'small', { id: 'at-refresh' }),
+        h('span', { class: 'seg', role: 'group', 'aria-label': 'View' }, [['tools', 'Tools'], ['developer', 'Developer Options'], ['audit', 'Audit log'], ['key', 'Signing key']].map(([v, l]) => h('button', { type: 'button', class: v === view ? 'on' : '', 'data-view': v, onclick: () => { view = v; if (v === 'tools') sel = null; if (v === 'developer') devLoad(); if (v === 'key') checkKey(); else draw(); } }, l, v === 'developer' && dev.summary && dev.summary.count ? h('span', { class: 'badge premium at-count', title: 'Pending access requests' }, String(dev.summary.count)) : null))),
+        btn('Refresh', async () => { await reload(); toast('Reloaded.'); }, 'small', { id: 'at-refresh' }),
         btn('New tool', () => toolDialog(null), '', { id: 'at-new' }), btn('Upload release', () => publishDialog(sel), 'primary', { id: 'at-upload' })));
-      kids.push(note('New Addon Tools system (ZIP + signed release, runs in its own window). Separate from the Add-ons tab, which manages the old .mzaddon add-ons.', 'hint'));
-      if (keyInfoState) kids.push(keyPanel());
+      kids.push(note('Addon Tools: a ZIP + a signed release. Users install the tool from the Add-on page and open it in a tab.', 'hint'));
       const ntc = view !== 'developer' ? L.developerRequestNotice(dev.summary) : null;           // Part 13: new-request notice (names the user, opens the request)
       if (ntc) kids.push(h('div', { class: 'panel at-banner', id: 'at-req-notice', role: 'status' }, h('div', { class: 'p-head' }, h('b', {}, ntc.text), btn('Review request', () => devOpenRequest(ntc.firstId), 'small primary', { 'data-act': 'req-open' }))));
-      if (view === 'developer') kids.push(developerPanel());
+      if (view === 'key') kids.push(keyInfoState ? keyPanel() : spin('Checking the signing key…'));
+      else if (view === 'developer') kids.push(developerPanel());
       else if (loadError) kids.push(h('div', { class: 'panel' }, h('h3', {}, loadError.kind === 'missing' ? 'Not installed on this server' : 'Could not load'),
         h('p', { class: 'warn' }, loadError.text), loadError.kind === 'missing' ? note('Apply migration 0032_addon_tools.sql to this Supabase project (test project first), then reload.') : null,
         btn('Try again', reload)));
@@ -87,7 +87,7 @@
     }
     function keyPanel() {
       const k = keyInfoState;
-      const close = btn('Hide', () => { keyInfoState = null; draw(); }, 'small ghost');
+      const close = btn('Check again', checkKey, 'small ghost');
       if (k.loading) return h('div', { class: 'panel', id: 'at-key-panel' }, spin('Checking the signing key…'));
       if (!k.ok) return h('div', { class: 'panel', id: 'at-key-panel' }, h('div', { class: 'p-head' }, h('h3', {}, 'Signing key'), close), h('p', { class: 'warn' }, k.title), k.detail ? note(k.detail) : null);
       return h('div', { class: 'panel', id: 'at-key-panel' }, h('div', { class: 'p-head' }, h('h3', {}, 'Signing key'), close),
@@ -106,16 +106,14 @@
       const rows = tools.map((t) => {
         const st = L.toolStatus(t); const pub = L.publicationState(t); const cur = L.currentRelease(t);
         return h('tr', { class: 'at-row', 'data-tool': t.tool_id },
-          h('td', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.tool_id)),
-          h('td', { 'data-col': 'author' }, t.author ? t.author : h('span', { class: 'hint' }, '—')),
-          h('td', { 'data-col': 'publication' }, badge(pub.label, pub.cls), !pub.published && pub.blockers.length ? h('div', { class: 'hint' }, 'Not eligible yet') : null),
-          h('td', {}, badge(st.label, st.cls), t.rollback ? badge('Rolled back', 'premium') : null, t.force_update_below ? badge('Force ≥ ' + t.force_update_below, 'premium') : null),
-          h('td', {}, cur ? h('code', {}, cur.version) : '—', h('div', { class: 'hint' }, (t.releases.length) + ' release' + (t.releases.length === 1 ? '' : 's')), cur && L.releaseMeta(cur).category ? h('div', { class: 'hint' }, L.releaseMeta(cur).category) : null),
+          h('td', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.tool_id), t.author ? h('div', { class: 'hint', 'data-col': 'author' }, t.author) : null),
+          h('td', { 'data-col': 'publication' }, badge(st.key === 'norelease' ? 'Unpublished' : st.label, st.cls), t.rollback ? badge('Rolled back', 'premium') : null, t.force_update_below ? badge('Force ≥ ' + t.force_update_below, 'premium') : null),
+          h('td', {}, cur ? h('code', {}, cur.version) : '—'),
           h('td', { 'data-col': 'access' }, planBadges(t), accessExtra(t) ? h('div', { class: 'hint' }, accessExtra(t)) : null),
           h('td', {}, fmtShort(t.updated_at)),
-          h('td', { class: 'actions' }, btn('Manage', () => { sel = t.tool_id; dtab = 'overview'; draw(); }, 'small', { 'data-act': 'manage' })));
+          h('td', { class: 'actions' }, btn('Manage', () => { sel = t.tool_id; dtab = 'overview'; draw(); }, 'small', { 'data-act': 'manage' }), btn('Update tool', () => publishDialog(t.tool_id, true), 'small', { 'data-act': 'update' }), btn('Delete', () => deleteDialog(t), 'small danger', { 'data-act': 'delete' })));
       });
-      return h('div', { class: 'tablewrap' }, h('table', { id: 'at-table' }, h('thead', {}, h('tr', {}, ['Tool', 'Author', 'Publication', 'Status', 'Current', 'Access', 'Updated', ''].map((c) => h('th', {}, c)))), h('tbody', {}, rows)));
+      return h('div', { class: 'tablewrap' }, h('table', { id: 'at-table' }, h('thead', {}, h('tr', {}, ['Tool', 'Status', 'Version', 'Access', 'Updated', ''].map((c) => h('th', {}, c)))), h('tbody', {}, rows)));
     }
 
     // ---------------------------------------------------------------- tool detail
@@ -125,7 +123,7 @@
         h('button', { type: 'button', class: v === dtab ? 'on' : '', 'data-dtab': v, onclick: () => { dtab = v; draw(); } }, l)));
       const body = dtab === 'releases' ? releasesPanel(t) : dtab === 'access' ? accessPanel(t) : dtab === 'audit' ? auditPanel(t.tool_id) : overviewPanel(t);
       return h('div', { id: 'at-detail', 'data-tool': t.tool_id },
-        h('div', { class: 'toolbar' }, btn('← All tools', () => { sel = null; draw(); }, 'small', { id: 'at-back' }), h('h2', {}, t.name), badge(L.publicationState(t).label, L.publicationState(t).cls), badge(st.label, st.cls), h('code', {}, t.tool_id), tabs),
+        h('div', { class: 'toolbar' }, btn('← All tools', () => { sel = null; draw(); }, 'small', { id: 'at-back' }), h('h2', {}, t.name), badge(L.publicationState(t).label, L.publicationState(t).cls), badge(st.label, st.cls), h('code', {}, t.tool_id), tabs, btn('Update tool', () => publishDialog(t.tool_id, true), 'small primary', { id: 'at-update' }), btn('Delete tool', () => deleteDialog(t), 'small danger', { id: 'at-delete', 'data-act': 'delete' })),
         body);
     }
 
@@ -146,6 +144,10 @@
         h('div', { class: 'at-switch' }, h('div', {}, h('b', {}, t.enabled ? 'Enabled' : 'Disabled'), h('div', { class: 'hint' }, t.enabled ? 'Master switch is on.' : 'Master switch is off: off for everybody, even users with a personal allow.')),
           t.enabled ? btn('Disable', () => stateDialog(t, 'enabled', false), 'danger', { id: 'at-disable' }) : btn('Enable', () => stateDialog(t, 'enabled', true), '', { id: 'at-enable' }))));
       out.push(forceUpdatePanel(t));
+      out.push(h('div', { class: 'panel at-danger', id: 'at-danger' }, h('h3', {}, 'Danger zone'),
+        h('div', { class: 'at-switch' }, h('div', {}, h('b', {}, 'Delete this tool permanently'),
+          h('div', { class: 'hint' }, 'Removes the tool, all its releases, personal overrides and the uploaded files. The audit log is kept. This cannot be undone.')),
+          btn('Delete tool…', () => deleteDialog(t), 'danger', { id: 'at-delete-zone', 'data-act': 'delete' }))));
       return h('div', { class: 'at-stack' }, out);
     }
 
@@ -160,6 +162,67 @@
         const r = await mutate(() => rpc('admin_addon_tools_set_state', L.stateCall(t, { [field]: value })), texts[4]);
         if (r.ok || r.kind === 'stale') c(); else return true;
       } }]);
+    }
+
+    // ---------------------------------------------------------------- delete a tool (Part 9)
+    // The database record goes first (one transaction in admin_addon_tools_delete_tool); the uploaded files are then removed with the admin's own
+    // session. A failed file removal never hides: it is reported with the paths and can be retried.
+    async function removeFiles(paths) {
+      const bucket = ctx.sb.storage.from(L.BUCKET); const r = { removed: 0, gone: 0, failed: [] };
+      for (const part of L.chunk(paths, 100)) {
+        let data = null; let err = null;
+        try { const o = await bucket.remove(part); err = o.error; data = o.data; } catch (e) { err = e || new Error('failed'); }
+        if (err) { r.failed.push(...part); continue; }
+        const done = new Set((data || []).map((x) => x && x.name));
+        for (const p of part) {
+          if (done.has(p)) { r.removed++; continue; }
+          const i = p.lastIndexOf('/'); const dir = p.slice(0, i); const file = p.slice(i + 1);          // not reported as removed: already gone, or refused. Look.
+          try {
+            const l = await bucket.list(dir, { search: file, limit: 20 });
+            if (l.error || (l.data || []).some((x) => x && x.name === file)) r.failed.push(p); else r.gone++;
+          } catch (e) { r.failed.push(p); }
+        }
+      }
+      return r;
+    }
+    async function cleanupFiles(name, paths, prior) {
+      if (!paths.length) { toast(L.cleanupMessage(name, { removed: 0, gone: 0, failed: [] }).text); return; }
+      setBusy(true);
+      let r; try { r = await removeFiles(paths); } finally { setBusy(false); }
+      const tot = { removed: (prior ? prior.removed : 0) + r.removed, gone: (prior ? prior.gone : 0) + r.gone, failed: r.failed };
+      const m = L.cleanupMessage(name, tot); toast(m.text, m.error);
+      if (tot.failed.length) {
+        modal('File cleanup incomplete', h('div', {}, h('p', { class: 'warn' }, `The database record of ${name} is deleted, but ${tot.failed.length} uploaded file${tot.failed.length === 1 ? '' : 's'} could not be removed from storage:`),
+          h('ul', { class: 'at-paths', id: 'at-failed-paths' }, tot.failed.map((p) => h('li', {}, h('code', {}, p))))),
+          [{ label: 'Close', run: (c) => c() }, { label: 'Retry file cleanup', cls: 'primary', run: async (c) => { c(); await cleanupFiles(name, tot.failed, tot); } }]);
+      }
+    }
+    function deleteDialog(t) {
+      const f = L.deleteFacts(t);
+      const input = h('input', { type: 'text', id: 'at-delete-confirm', autocomplete: 'off', spellcheck: 'false', placeholder: f.tool_id });
+      const msg = h('p', { class: 'warn', hidden: true });
+      const body = h('div', {},
+        h('p', {}, 'You are about to delete ', h('b', {}, f.name), ' (', h('code', {}, f.tool_id), ') permanently.'),
+        h('div', { class: 'at-kvs', id: 'at-delete-facts' }, kv('Releases', f.releases + (f.files ? ` (${f.files} stored file${f.files === 1 ? '' : 's'})` : '')), kv('Publication', f.published ? 'Published' : 'Not published'),
+          kv('Status', f.status), kv('Personal overrides', f.overrides)),
+        h('div', { class: 'at-warnbox err' }, f.live ? h('b', {}, 'This tool is live right now. ') : null,
+          'Copies already installed on users\' PCs stop working at their next server check (a user who is offline keeps it until then). Nothing is deleted from users\' PCs. The audit log is kept.'),
+        h('div', { class: 'field' }, h('label', { for: 'at-delete-confirm' }, 'Type the tool id to confirm: ', h('code', {}, f.tool_id)), input), msg);
+      const close = modal('Delete ' + f.name + '?', body, [{ label: 'Cancel', run: (c) => c() }, { label: 'Delete permanently', cls: 'danger', run: async (c) => {
+        const chk = L.deleteCall(t, input.value);
+        if (!chk.ok) { msg.textContent = chk.errors.join(' '); msg.hidden = false; return true; }
+        const r = await mutate(async () => {
+          try { return L.parseDeleteResult(await rpc(chk.rpc, chk.args)); }
+          catch (e) { if (L.isMissingRpcError(e.message)) throw new Error('The delete function is not installed on this server: run 0038_addon_tools_delete_tool.sql, then try again.'); throw e; }
+        });
+        if (!r.ok && r.kind !== 'stale') { msg.textContent = r.text; msg.hidden = false; return true; }
+        c();
+        if (r.ok) { if (sel === t.tool_id) sel = null; draw(); await cleanupFiles(f.name, r.res.paths); }
+      } }]);
+      const go = input.closest('.overlay').querySelector('.foot .btn.danger');
+      const sync = () => { go.disabled = !L.confirmMatches(input.value, f.tool_id); };
+      input.addEventListener('input', sync); sync();
+      return close;
     }
 
     function forceUpdatePanel(t) {
@@ -526,7 +589,7 @@
     }
 
     // ---------------------------------------------------------------- upload + publish (Edge Function)
-    function publishDialog(preselect) {
+    function publishDialog(preselect, updating) {
       if (!tools.length) { toast('Create a tool first.', true); return; }
       let working = false; let closeIt = () => {};
       const pick = h('select', { id: 'at-pub-tool' }, h('option', { value: '' }, 'Choose a tool…'), tools.map((t) => h('option', { value: t.tool_id }, t.name + ' (' + t.tool_id + ')')));
@@ -535,7 +598,8 @@
       const notes = h('textarea', { id: 'at-pub-notes', maxlength: String(L.LIMITS.notes), placeholder: 'Release notes (optional, max 2000 characters)', style: 'min-height:70px' });
       const fileInfo = h('p', { class: 'hint', id: 'at-pub-fileinfo' });
       const msg = h('p', { class: 'warn', hidden: true }); const out = h('div', { id: 'at-pub-result' });
-      const go = btn('Upload release', run, 'primary', { id: 'at-pub-go' });
+      if (updating) pick.disabled = true;
+      const go = btn(updating ? 'Upload and check' : 'Upload release', run, 'primary', { id: 'at-pub-go' });
       const form = h('div', { id: 'at-pub-form' }, h('div', { class: 'field' }, h('label', {}, 'Tool'), pick), h('div', { class: 'field' }, h('label', {}, 'Package (.zip, max 50 MB)'), file, fileInfo),
         h('div', { class: 'field' }, h('label', {}, 'Release notes'), notes), msg, h('div', { class: 'row' }, go),
         note('The server validates the package, signs the release, stores it and registers it. The release is stored but NOT offered to users until you make it current, and nobody sees the tool until you publish it (Overview, Visibility).', 'hint'));
@@ -558,7 +622,7 @@
         try { resp = await L.publishEdge(await edgeDeps(), chk.value, file.files[0]); }
         catch (e) { resp = { ok: false, status: 0, body: { ok: false, error: { code: 'unauthenticated', message: e.message } } }; }
         working = false; setBusy(false);
-        if (resp.ok) { showSuccess(L.describePublishSuccess(resp), chk.value.tool_id); await reload(); } else { showFailure(L.describeEdgeFailure(resp), chk.value); if (resp.status === 0 || resp.body && resp.body.registration_state === 'uncertain') await reload(); }
+        if (resp.ok) { if (updating) await reload(); showSuccess(L.describePublishSuccess(resp), chk.value.tool_id); if (!updating) await reload(); } else { showFailure(L.describeEdgeFailure(resp), chk.value); if (resp.status === 0 || resp.body && resp.body.registration_state === 'uncertain') await reload(); }
       }
       function again() { out.replaceChildren(); form.hidden = false; }
 
@@ -572,6 +636,19 @@
           s.offered ? note('It is already the current release.') : note('Stored, but NOT offered to users yet. Make it current to offer it' + ' (the tool also has to be published).', 'warn')];
         if (s.warnings.length) lines.push(h('div', { class: 'at-warnbox' }, h('b', {}, `Package warnings (${s.warningCount || s.warnings.length}, advisory only):`), h('ul', {}, s.warnings.map((w) => h('li', {}, w)))));
         else lines.push(note('No package warnings.', 'hint'));
+        if (updating) {                                              // V8 Part 29: one-step publish after the server accepted the package
+          const t = tools.find((x) => x.tool_id === toolId); const cur = t && L.currentRelease(t); const kind = L.updateKind(cur && cur.version, s.version);
+          const must = h('input', { type: 'checkbox', id: 'at-up-must' }); must.checked = true;
+          const pub = btn('Publish update', async () => {
+            pub.disabled = true;
+            const x = await mutate(() => rpc('admin_addon_tools_publish_update', { p_tool_id: toolId, p_version: s.version, p_require_update: must.checked, p_expected_revision: t.revision }), 'Published v' + s.version + (must.checked ? ', users must update' : ''));
+            if (x.ok) { closeIt(); sel = toolId; dtab = 'releases'; draw(); } else { pub.disabled = false; pub.textContent = 'Retry publish'; }
+          }, 'primary', { id: 'at-up-go' });
+          out.replaceChildren(h('p', {}, L.updateSummary(t ? t.name : toolId, cur && cur.version, s.version, s.files)),
+            kind === 'new' ? h('label', { class: 'at-up-must' }, must, ' Users must update (recommended)') : note('Not newer than the current release, so it cannot be published as an update. The upload is stored; see the Releases tab.', 'warn'),
+            h('div', { class: 'row' }, kind === 'new' ? pub : null, btn('Close', () => closeIt())));
+          return;
+        }
         const makeNow = btn('Make this release current', async () => {
           makeNow.disabled = true;
           const t = tools.find((x) => x.tool_id === toolId); const r = t && t.releases.find((x) => x.version === s.version);
@@ -595,7 +672,7 @@
           row.push(btn('Remove uploaded file', () => recover(d, v), 'danger', { id: 'at-pub-recover' }));
         }
         row.push(btn('Close', () => closeIt()));
-        out.replaceChildren(...parts, h('div', { class: 'row' }, row));
+        out.replaceChildren(...parts.filter(Boolean), h('div', { class: 'row' }, row));
       }
       function recover(d, v) {
         const ver = (d.orphan.path.split('/')[1]) || '';
@@ -607,7 +684,7 @@
           } catch (e) { toast(e.message, true); return true; }
         } }]);
       }
-      closeIt = modal('Upload a release', body, [{ label: 'Close', run: (c) => { if (!working) c(); else return true; } }], () => !working);
+      closeIt = modal(updating ? 'Update tool' : 'Upload a release', body, [{ label: 'Close', run: (c) => { if (!working) c(); else return true; } }], () => !working);
     }
 
     // ---------------------------------------------------------------- start

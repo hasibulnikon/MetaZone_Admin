@@ -46,6 +46,8 @@ const SCENARIOS = {
       await page.route('**/vendor/supabase.js', (r) => r.fulfill({ contentType: 'text/javascript', body: STUB }));
       await page.addInitScript((d) => { window.__STUB__ = d; }, data);
       await page.goto(url); await page.waitForSelector('.nav button[data-tab="ai"]'); await page.click('.nav button[data-tab="ai"]');
+      // V8 Part 13: the page shows one provider and one tab at a time; these catalogue checks reveal every row.
+      await page.addStyleTag({ content: '#ai-rows tbody[hidden]{display:table-row-group!important}#ai-rows tr[data-model],#ai-rows tr.pkgs{display:table-row!important}' });
       await page.waitForSelector('#ai-restore-defaults');
       const names = () => page.evaluate(() => window.__calls.map((c) => c.name));
       const restoreCalls = async () => (await names()).filter((n) => n === 'admin_restore_default_ai_catalog').length;

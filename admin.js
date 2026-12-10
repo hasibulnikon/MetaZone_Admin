@@ -4,7 +4,7 @@
 (() => {
   'use strict';
   const cfg = window.MZ_ADMIN_CONFIG || {};
-  const ADDON = window.MZ_ADDON;                           // pure release logic (addon_logic.js)
+  const PAGES = window.MZ_PAGE_LOGIC;                      // pure page / audit helpers (page_logic.js)
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.publishableKey, {
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
@@ -14,7 +14,6 @@
   let adminEmail = '';
   let tab = 'overview';
   let refreshTimer = null;
-  let historyAddon = null;                                 // Step 2.3: which add-on's version history is shown (kept across reloads of the tab)
 
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs, ...kids) {
@@ -94,8 +93,8 @@
   }
 
   // ----------------------------------------------------------------- shell
-  // v0.9.9.6: redesigned shell. Same tabs, same page functions; grouped nav with solid icons, real MetaZone logo.
-  const ADMIN_VERSION = '1.0.0';
+  // V8 Part 8: flat left navigation (no groups, no sub-items), one-row top bar (page title left, e-mail + Sign out right).
+  const ADMIN_VERSION = '1.1.0';
   let closeMenu = () => {};
   const ICONS = {
     overview: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z',
@@ -106,9 +105,7 @@
     payment: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z',
     notices: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
     version: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
-    addons: 'M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z',
     addontools: 'M22 9V7h-2V5c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-2h2v-2h-2v-2h2v-2h-2V9h2zm-4 10H4V5h14v14zM6 13h5v4H6zm6-6h4v3h-4zM6 7h5v5H6zm6 4h4v6h-4z',
-    apiann: 'M3 11v2h3l5 4V7L6 11H3zm13.5 1c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
     unified: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z',
     menu: 'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',
   };
@@ -117,42 +114,27 @@
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONS[id] || ICONS.overview); s.append(p); return s;
   }
   const logoImg = (cls, src) => h('img', { class: cls || '', src: src || 'assets/logo/metazone-icon.png', alt: 'MetaZone', width: '64', height: '64' });
-  // Part 80: the same tabs (same ids, same screens), grouped by what the admin is doing.
-  const NAV = [['Dashboard', [['overview', 'Overview']]],
-               ['Pages & permissions', [['pages', 'Pages'], ['limits', 'Limits & Offers']]],
-               ['Users & controls', [['users', 'Users']]],
-               ['API Provider Manager', [['ai', 'API Provider Manager'], ['apiann', 'API Provider Announcements']]],
-               ['Licensing', [['payment', 'Payment info']]],
-               ['Publishing', [['version', 'App version'], ['addons', 'Add-ons'], ['addontools', 'Addon Tools']]],
-               ['Unified Search', [['unified', 'Unified Library']]],
-               ['Other tools', [['notices', 'Notices']]]];
-  const TABS = NAV.flatMap(([, items]) => items);
+  // Flat list, no groups. null = the divider between the everyday screens and the rest.
+  const NAV = [['overview', 'Overview'], ['pages', 'Pages'], ['limits', 'Limits & Offers'], ['users', 'Users'], ['ai', 'API Provider Manager'], null,
+               ['addontools', 'Addon Tools'], ['unified', 'Unified Library'], ['payment', 'Payment info'], ['version', 'App version'], ['notices', 'Notices']];
   function shell() {
-    // Groups with more than one screen fold (state remembered per browser); the group holding the open screen is never hidden.
-    const foldKey = 'mz_admin_nav_shut';
-    let shut = []; try { shut = JSON.parse(localStorage.getItem(foldKey) || '[]'); } catch (e) { shut = []; }
-    const nav = h('div', { class: 'nav' }, NAV.map(([group, items]) => {
-      const btns = items.map(([id, label]) => h('button', { 'data-tab': id, title: label, class: id === tab ? 'on' : '', onclick: () => go(id) }, icon(id), h('span', {}, label)));
-      if (items.length < 2) return [h('div', { class: 'nav-group' }, group), btns];
-      const list = h('div', { class: 'nav-items' }, btns), head = h('div', { class: 'nav-group fold', role: 'button', tabindex: '0', 'aria-expanded': 'true' }, group);
-      const apply = (isShut) => { list.classList.toggle('shut', isShut); head.classList.toggle('shut', isShut); head.setAttribute('aria-expanded', String(!isShut)); };
-      const toggle = () => { const now = !list.classList.contains('shut'); apply(now); shut = shut.filter((g) => g !== group).concat(now ? [group] : []); try { localStorage.setItem(foldKey, JSON.stringify(shut)); } catch (e) { /* per-viewer convenience only */ } };
-      head.addEventListener('click', toggle); head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
-      apply(shut.includes(group) && !items.some(([id]) => id === tab));
-      return [head, list];
+    const nav = h('div', { class: 'nav' }, NAV.map((item) => {
+      if (!item) return h('div', { class: 'nav-sep', role: 'separator' });
+      const [id, label] = item;
+      return h('button', { 'data-tab': id, title: label, class: id === tab ? 'on' : '', onclick: () => go(id) }, icon(id), h('span', {}, label));
     }));
     const shellEl = h('div', { class: 'shell' });
     const setMenu = (open) => { shellEl.classList.toggle('menu-open', open); const b = document.getElementById('btn-menu'); if (b) b.setAttribute('aria-expanded', String(open)); };
     closeMenu = () => setMenu(false);
     const topbar = h('div', { class: 'topbar' },
       h('button', { class: 'menu-btn', id: 'btn-menu', type: 'button', 'aria-label': 'Open menu', 'aria-expanded': 'false', onclick: () => setMenu(!shellEl.classList.contains('menu-open')) }, icon('menu')),
-      logoImg('tb-logo'), h('div', { class: 'crumb', id: 'topbar-title' }), h('span', { class: 'tb-who', title: adminEmail }, adminEmail));
+      logoImg('tb-logo'), h('h1', { class: 'crumb', id: 'topbar-title' }), h('span', { class: 'tb-who', title: adminEmail }, adminEmail),
+      h('button', { class: 'btn small', id: 'btn-signout', title: 'Sign out', onclick: signOut }, 'Sign out'));
     shellEl.append(h('div', { class: 'scrim', onclick: closeMenu }),
       h('div', { class: 'side' },
         h('div', { class: 'brand' }, logoImg(), h('div', {}, h('b', {}, 'MetaZone'), h('small', {}, 'Admin'))),
         nav,
-        h('div', { class: 'who' }, h('span', { class: 'email' }, adminEmail), h('span', { class: 'ver' }, 'Admin v' + ADMIN_VERSION),
-          h('button', { class: 'btn small', id: 'btn-signout', title: 'Sign out', onclick: signOut }, 'Sign out'))),
+        h('div', { class: 'who' }, h('span', { class: 'ver' }, 'Admin v' + ADMIN_VERSION))),
       h('div', { class: 'stage' }, topbar, h('div', { class: 'main', id: 'main' })));
     app.replaceChildren(shellEl);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
@@ -171,23 +153,20 @@
   function go(id) {
     tab = id; clearInterval(refreshTimer); closeMenu();
     const tt = document.getElementById('topbar-title');
-    if (tt) { const g = NAV.find(([, its]) => its.some(([i]) => i === id)) || ['', []]; const lab = (TABS.find(([i]) => i === id) || [, ''])[1];
-      tt.replaceChildren(...(g[0].toLowerCase() === lab.toLowerCase() ? [] : [h('span', { class: 'grp' }, g[0]), h('span', { class: 'sep' }, '›')]), h('b', {}, lab)); }
-    const grpBtn = document.querySelector('.nav button[data-tab="' + id + '"]'); const grpList = grpBtn && grpBtn.parentElement;
-    if (grpList && grpList.classList.contains('nav-items') && grpList.classList.contains('shut')) { grpList.classList.remove('shut'); if (grpList.previousElementSibling) grpList.previousElementSibling.classList.remove('shut'); }
+    if (tt) tt.textContent = (NAV.find((i) => i && i[0] === id) || ['', ''])[1];
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === id));
     // v0.9.9.10 (Task 3 Phase A): every navigation renders into its OWN fresh #main element and swaps it in. A slower, earlier
     // load keeps a reference to its old (now detached) element, so when it finishes it can only write there -- never into the
     // tab the admin has since moved to. (Previously all loads shared one #main, so the last one to FINISH won, not the last clicked.)
     const old = document.getElementById('main');
-    const main = h('div', { class: 'main', id: 'main' }, h('div', { class: 'skel' }, h('span', { class: 'spin' }), 'Loading…'));
+    const main = h('div', { class: 'main', id: 'main' }, id === 'overview' ? h('div', { class: 'skel-tiles' }, [0, 1, 2, 3].map(() => h('i'))) : null, h('div', { class: 'skel' }, h('span', { class: 'spin' }), 'Loading…'));
     old.replaceWith(main);
-    const page = { overview: pageOverview, users: pageUsers, limits: pageLimits, pages: pagePages, addons: pageAddons, addontools: pageAddonTools, unified: pageUnified, ai: pageAi, payment: pagePayment, notices: pageNotices, apiann: pageApiAnn, version: pageVersion }[id];
-    page(main).catch((e) => main.replaceChildren(h('p', { class: 'warn' }, 'Error: ' + e.message)));
+    const page = { overview: pageOverview, users: pageUsers, limits: pageLimits, pages: pagePages, addontools: pageAddonTools, unified: pageUnified, ai: pageAi, payment: pagePayment, notices: pageNotices, version: pageVersion }[id];
+    page(main).catch((e) => main.replaceChildren(h('div', { class: 'state-err' }, h('p', {}, 'Error: ' + e.message), h('button', { class: 'btn small', id: 'btn-retry', onclick: () => go(id) }, 'Retry'))));
   }
 
   // ------------------------------------------------------- Addon Tools (Part 5)
-  // The new Addon Tools system (separate from the old Add-ons tab). The screen lives in addon_tools_admin.js / addon_tools_logic.js; this only hands over the
+  // The screen lives in addon_tools_admin.js / addon_tools_logic.js; this only hands over the
   // shared helpers so it looks and behaves like the other pages. It uses the admin's own session; the site holds no service key.
   async function pageAddonTools(main) {
     const ui = window.MZ_ADDON_TOOLS_UI;
@@ -219,8 +198,8 @@
   }
 
   // -------------------------------------------------------------- overview
-  // v0.9.9.6: hierarchy instead of four floating boxes -- KPI strip, then the operational panel (generations),
-  // then secondary panels (accounts / subscriptions / app versions). Every number comes from admin_overview;
+  // V8 Part 8: four tiles (Total users, Active now, Generations, Premium), then Generations + Accounts, then Subscriptions + Application.
+  // (v0.9.9.6 text:) hierarchy instead of floating boxes. Every number comes from admin_overview;
   // nothing is invented, and no time-series is drawn because the backend returns none.
   // Step 22A: the Adobe Tracker searches panel (admin_tracker_search_stats) was removed; Overview no longer depends on it.
   const stat = (n, l, cls) => h('div', { class: 'stat ' + (cls || '') }, h('div', { class: 'n' }, num(n)), h('div', { class: 'l' }, l));
@@ -237,27 +216,28 @@
       const vTotal = versions.reduce((t, [, c]) => t + c, 0);
       const plans = (u.free || 0) + (u.premium || 0);
       main.replaceChildren(
-        h('div', { class: 'toolbar' }, h('h2', {}, 'Overview'), h('button', { class: 'btn small', id: 'btn-refresh', onclick: draw }, 'Refresh')),
+        h('div', { class: 'page-head' },
+          h('div', {}, h('h2', {}, 'Overview'), h('p', { class: 'page-sub' }, 'Users, generations and subscriptions at a glance. Refreshes every minute.')),
+          h('div', { class: 'ph-actions' }, h('button', { class: 'btn small', id: 'btn-refresh', onclick: draw }, 'Refresh'))),
         h('div', { class: 'kpis', id: 'stats-users' },
-          kpi(u.total, 'Total users', `${num(u.active_today)} active today`, 'accent'),
+          kpi(u.total, 'Total users', null, 'accent'),
           kpi(u.active_now, 'Active now', null, 'ok'),
-          kpi(u.free, 'Free / Demo', `${pct(u.free, plans)}%`, ''),
-          kpi(u.premium, 'Premium', `${pct(u.premium, plans)}%`, 'gold')),
+          kpi(g.total, 'Generations', `${num(g.today)} today`, ''),
+          kpi(u.premium, 'Premium', `${num(u.free)} free · ${pct(u.premium, plans)}%`, 'gold')),
         h('div', { class: 'ov-cols' },
           panel('Generations', 'AI metadata / prompt batches', h('div', { id: 'stats-gen' },
-            h('div', { class: 'mini' }, miniStat(g.total, 'Total'), miniStat(g.today, 'Today'), miniStat(g.week, 'This week'), miniStat(g.month, 'This month')),
-            h('div', { class: 'bars' }, barRow('Today', g.today, g.month, '', num(g.today)), barRow('This week', g.week, g.month, '', num(g.week)), barRow('This month', g.month, g.month, '', num(g.month))),
-            h('div', { style: 'height:14px' }),
+            h('div', { class: 'mini' }, miniStat(g.today, 'Today'), miniStat(g.week, 'This week'), miniStat(g.month, 'This month')),
             h('div', { class: 'split', title: 'Share of all-time generations by plan' }, h('i', { class: 'a', style: `width:${pct(g.free, g.total)}%` }), h('i', { class: 'b', style: `width:${pct(g.premium, g.total)}%` })),
-            h('div', { class: 'legend' }, h('span', {}, h('i', { style: 'background:var(--accent)' }), `Free ${num(g.free)}`), h('span', {}, h('i', { style: 'background:var(--warning)' }), `Premium ${num(g.premium)}`),
-              h('span', { class: g.failed ? 'warn' : '' }, h('i', { style: 'background:var(--error)' }), `Failed ${num(g.failed)} (${pct(g.failed, g.total)}%)`))))),
-        h('div', { class: 'ov-cols three' },
-          panel('Accounts', null, h('div', { class: 'mini' }, miniStat(u.active_today, 'Active today'), miniStat(u.expired_premium, 'Expired premium'), miniStat(u.suspended, 'Suspended'))),
+            h('div', { class: 'legend' }, h('span', {}, h('i', { style: 'background:var(--accent)' }), `Free ${num(g.free)}`), h('span', {}, h('i', { style: 'background:var(--warning)' }), `Premium ${num(g.premium)}`)),
+            h('div', { class: 'sub-gap' }),
+            h('div', { class: 'bars' }, barRow('Failed', g.failed, g.total, 'err', `${num(g.failed)} (${pct(g.failed, g.total)}%)`)))),
+          panel('Accounts', null, h('div', { class: 'mini' }, miniStat(u.active_today, 'Active today'), miniStat(u.expired_premium, 'Expired premium'), miniStat(u.suspended, 'Suspended')))),
+        h('div', { class: 'ov-cols' },
           panel('Subscriptions', null, h('div', { id: 'stats-subs' }, h('div', { class: 'mini' },
             miniStat(s.active_premium, 'Active premium'), miniStat(s.expiring_soon, 'Expiring in 7 days'), miniStat(s.expired, 'Expired'), miniStat(s.recently_activated, 'Activated (7 days)')))),
           panel('Application', `Latest: ${a.latest_version || 'not set'}`, versions.length
             ? h('div', { class: 'bars', id: 'stats-versions' }, versions.slice(0, 8).map(([v, c]) => barRow(v, c, vTotal, v === a.latest_version ? 'ok' : '', `${num(c)}`)))
-            : h('p', { class: 'hint', style: 'margin:0' }, 'No version data yet.'))));
+            : h('p', { class: 'hint', id: 'stats-versions', style: 'margin:0' }, 'No version data yet.'))));
     };
     await draw();
     if (!main.isConnected) return;                           // superseded by a newer navigation while loading: do not start a refresh timer
@@ -269,66 +249,123 @@
   // single Actions cell. All data columns and every action from before are kept; filters are client-side over loaded rows.
   const PAGE = 50;
   async function pageUsers(main) {
-    let offset = 0; let search = ''; let fPlan = ''; let fStatus = ''; let loaded = 0;
+    let offset = 0; let search = ''; let fView = ''; let loaded = 0;
     const rows = h('tbody', { id: 'user-rows' }); const more = h('button', { class: 'btn', id: 'btn-more', onclick: () => load(true) }, 'Load more');
-    const note = h('div', { class: 'count-note', id: 'user-count' });
-    const box = h('input', { type: 'search', id: 'user-search', placeholder: 'Search by email or nickname…', style: 'width:260px' });
+    const note = h('span', { class: 'count-note', id: 'user-count' });
+    const box = h('input', { type: 'search', id: 'user-search', placeholder: 'Search by email or nickname…', 'aria-label': 'Search users' });
     let t; box.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { search = box.value.trim(); load(false); }, 250); });
     const applyFilters = () => {
       let shown = 0;
-      for (const tr of rows.children) { const ok = (!fPlan || tr.dataset.plan === fPlan) && (!fStatus || tr.dataset.status === fStatus); tr.hidden = !ok; if (ok) shown++; }
-      note.textContent = loaded ? `Showing ${shown} of ${loaded} loaded user${loaded === 1 ? '' : 's'}${more.hidden ? '' : ' (more available)'}` : '';
+      for (const tr of rows.children) {
+        const ok = !fView || (fView === 'free' || fView === 'premium' ? tr.dataset.plan === fView : fView === 'expired' ? tr.dataset.expired === '1' : tr.dataset.status === fView);
+        tr.hidden = !ok; if (ok) shown++;
+      }
+      note.textContent = loaded ? `${shown} of ${loaded} loaded${more.hidden ? '' : ' · more available'}` : '';
     };
-    const seg = (label, opts, set) => {
-      const el = h('span', { class: 'seg', role: 'group', 'aria-label': label }, opts.map(([v, l]) => h('button', { type: 'button', 'data-v': v, class: v === '' ? 'on' : '', onclick: () => {
-        set(v); el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); applyFilters(); } }, l)));
-      return el;
-    };
+    const seg = h('span', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [['', 'All'], ['premium', 'Premium'], ['free', 'Free'], ['expired', 'Expired'], ['suspended', 'Suspended']].map(([v, l]) =>
+      h('button', { type: 'button', 'data-v': v, class: v === '' ? 'on' : '', onclick: () => {
+        fView = v; seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); applyFilters(); } }, l)));
     const cfgNow = await rpc('admin_get_config');
     const threshold = Number(cfgNow.online_threshold_seconds || 600);
-    main.replaceChildren(h('div', { class: 'toolbar' }, h('h2', {}, 'Users'), box,
-        h('div', { class: 'filters' }, seg('Plan', [['', 'All'], ['free', 'Free'], ['premium', 'Premium']], (v) => { fPlan = v; }),
-          seg('Status', [['', 'Any status'], ['active', 'Active'], ['suspended', 'Suspended']], (v) => { fStatus = v; })),
-        h('button', { class: 'btn small', onclick: () => load(false) }, 'Refresh')),
+    main.replaceChildren(
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'Users'), h('p', { class: 'hint page-sub' }, 'Open Manage for a user to change their plan, status, page access or to delete the account.')),
+        h('div', { class: 'ph-actions' }, h('button', { class: 'btn small', onclick: () => load(false) }, 'Refresh'))),
+      h('div', { class: 'user-bar' }, box, seg, note),
       h('div', { class: 'tablewrap' }, h('table', { id: 'users-table' }, h('thead', {}, h('tr', {},
-        ['Nickname', 'Email', 'Plan', 'Usage', 'Last seen', 'Actions'].map((c) => h('th', {}, c)))), rows)),
-      note, h('p', { style: 'margin-top:10px' }, more));
+        ['User', 'Plan', 'Status', 'Generations', 'Last active', ''].map((c) => h('th', {}, c)))), rows)),
+      h('p', { style: 'margin-top:10px' }, more));
     async function load(append) {
       if (!append) { offset = 0; loaded = 0; rows.replaceChildren(); }
       const list = await act(() => rpc('admin_list_users', { p_search: search || null, p_limit: PAGE, p_offset: offset }));
-      for (const u of list) rows.append(userRow(u, threshold, () => load(false)));
+      for (const u of list) rows.append(userRow(u, threshold, () => load(false), cfgNow));
       offset += list.length; loaded += list.length; more.hidden = list.length < PAGE; applyFilters();
     }
     await load(false);
   }
-  function userRow(u, threshold, reload) {
+  function userRow(u, threshold, reload, cfgNow) {
     const online = u.last_seen_at && (Date.now() - new Date(u.last_seen_at).getTime()) < threshold * 1000;
     const isPrem = u.plan === 'premium';
+    const expired = !!(u.premium_expires_at && new Date(u.premium_expires_at) < new Date());
+    return h('tr', { 'data-email': u.email, 'data-plan': isPrem ? 'premium' : 'free', 'data-status': u.status, 'data-expired': expired ? '1' : '0' },
+      h('td', { class: 'c-user' }, h('div', { class: 'uemail', title: u.email || u.id }, h('span', { class: 'dot' + (online ? ' on' : ''), title: online ? 'Online now' : 'Offline' }), u.email || u.id),
+        u.nickname ? h('div', { class: 'meta2' }, h('small', { 'data-nick': u.id }, u.nickname)) : null),
+      h('td', { class: 'c-plan' }, h('span', { class: 'badge' + (isPrem ? ' premium' : '') }, isPrem ? 'Premium' : 'Free'),
+        isPrem && u.premium_expires_at ? h('div', { class: 'meta2' }, h('small', {}, (expired ? 'Expired ' : 'Until ') + fmtDay(u.premium_expires_at))) : null),
+      h('td', { class: 'c-status' }, h('span', { class: 'badge' + (u.status === 'suspended' ? ' suspended' : u.status === 'active' ? ' ok' : '') }, u.status)),
+      h('td', { class: 'c-usage', title: `Today ${num(u.today)} · Week ${num(u.week)} · Month ${num(u.month)} · Total ${num(u.total)}` }, h('b', {}, num(u.total)), h('div', { class: 'meta2' }, h('small', {}, num(u.today) + ' today'))),
+      h('td', { class: 'c-seen' }, h('div', { class: 'meta2' }, fmtDay(u.last_seen_at), h('small', {}, u.app_version || '—'))),
+      h('td', { class: 'actions c-act' }, h('button', { class: 'btn small', 'data-act': 'manage', onclick: () => userDrawer(u, threshold, reload, cfgNow) }, 'Manage')));
+  }
+  // One drawer per user: Account (identity, plan, status, history, delete) | Pages (per-user exceptions) | Limits (usage and the plan's caps).
+  // Every action calls the same RPC as before; the plan / status / delete dialogs are the existing ones and open above the drawer.
+  function userDrawer(u, threshold, reload, cfgNow) {
+    document.querySelectorAll('.drawer-scrim').forEach((e) => e.remove());
+    const isPrem = u.plan === 'premium', suspended = u.status === 'suspended';
+    let dirty = false;
+    const close = () => { document.removeEventListener('keydown', onKey); scrim.remove(); if (dirty) reload(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.overlay')) close(); };
+    const done = () => { dirty = false; close(); reload(); };            // a plan / status change: leave the stale drawer, refresh the table
+    const panes = {}, built = {};
+    const kv = (k, v) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v));
+    // ---- Account
     const nick = h('input', { type: 'text', class: 'nick', maxlength: '60', placeholder: 'add nickname', value: u.nickname || '', 'aria-label': 'Nickname for ' + u.email, 'data-nick': u.id });
     let last = u.nickname || '';
     const saveNick = async () => {                       // admin-only display name: stored in profiles.nickname, never touches the sign-in identity
       const v = nick.value.trim(); if (v === last) { nick.value = v; return; }
-      try { await act(() => rpc('admin_set_nickname', { p_user: u.id, p_nickname: v || null }), v ? 'Nickname saved' : 'Nickname cleared'); last = v; nick.value = v; }
+      try { await act(() => rpc('admin_set_nickname', { p_user: u.id, p_nickname: v || null }), v ? 'Nickname saved' : 'Nickname cleared'); last = v; nick.value = v; dirty = true; }
       catch (e) { nick.value = last; }
     };
     nick.addEventListener('change', saveNick);
-    nick.addEventListener('keydown', (e) => { if (e.key === 'Enter') nick.blur(); if (e.key === 'Escape') { nick.value = last; nick.blur(); } });
-    const us = (label, v) => h('div', {}, h('span', {}, label), h('b', {}, num(v)));
-    return h('tr', { 'data-email': u.email, 'data-plan': isPrem ? 'premium' : 'free', 'data-status': u.status },
-      h('td', { class: 'nickcell c-nick' }, nick),
-      h('td', { class: 'c-email' }, h('div', { class: 'uemail', title: u.email || u.id }, h('span', { class: 'dot' + (online ? ' on' : ''), title: online ? 'Online now' : 'Offline' }), u.email || u.id)),
-      h('td', { class: 'c-plan' }, h('div', { class: 'badges' },
-        h('span', { class: 'badge' + (isPrem ? ' premium' : '') }, isPrem ? 'Premium' : 'Free'),
-        h('span', { class: 'badge' + (u.status === 'suspended' ? ' suspended' : '') }, u.status)),
-        isPrem && u.premium_expires_at ? h('div', { class: 'meta2' }, h('small', {}, 'Expires ' + fmtDay(u.premium_expires_at))) : null),
-      h('td', { class: 'c-usage' }, h('div', { class: 'usage' }, us('Today', u.today), us('Week', u.week), us('Month', u.month), us('Total', u.total))),
-      h('td', { class: 'c-seen' }, h('div', { class: 'meta2' }, fmtShort(u.last_seen_at), h('small', {}, u.app_version || '—'))),
-      h('td', { class: 'actions c-act' }, h('div', { class: 'uact' },
-        h('button', { class: 'btn small gold', 'data-act': 'premium', onclick: () => premiumModal(u, reload) }, isPrem ? 'Extend / edit' : 'Activate'),
-        h('button', { class: 'btn small', 'data-act': 'pages', onclick: () => userPagesModal(u) }, 'Pages'),
-        h('button', { class: 'btn small', 'data-act': 'suspend', onclick: () => suspendToggle(u, reload) }, u.status === 'suspended' ? 'Restore' : 'Suspend'),
-        h('button', { class: 'btn small', 'data-act': 'details', onclick: () => detailsModal(u) }, 'Details'),
-        u.is_admin ? null : h('button', { class: 'btn small danger', 'data-act': 'delete', onclick: () => deleteUserModal(u, reload) }, 'Delete'))));
+    nick.addEventListener('keydown', (e) => { if (e.key === 'Enter') nick.blur(); if (e.key === 'Escape') { e.stopPropagation(); nick.value = last; nick.blur(); } });
+    const online = u.last_seen_at && (Date.now() - new Date(u.last_seen_at).getTime()) < threshold * 1000;
+    panes.account = h('div', {},
+      h('section', { class: 'dr-sec' }, h('h3', {}, 'Account'),
+        kv('Email', u.email || u.id), h('div', { class: 'kv' }, h('span', {}, 'Nickname'), nick),
+        kv('Last active', fmtShort(u.last_seen_at) + (online ? ' · online now' : '')), kv('App version', u.app_version || '—')),
+      h('section', { class: 'dr-sec' }, h('h3', {}, 'Plan'),
+        h('div', { class: 'kv' }, h('span', {}, isPrem ? 'Premium' : 'Free'), h('b', {}, isPrem && u.premium_expires_at ? 'until ' + fmtDay(u.premium_expires_at) : '—')),
+        h('div', { class: 'dr-btns' }, h('button', { class: 'btn small gold', 'data-act': 'premium', onclick: () => premiumModal(u, done) }, isPrem ? 'Extend / edit' : 'Activate Premium'))),
+      h('section', { class: 'dr-sec' }, h('h3', {}, 'Status'),
+        h('div', { class: 'kv' }, h('span', {}, suspended ? 'Suspended' : 'Active'), h('b', {}, suspended ? 'cannot generate' : '')),
+        h('div', { class: 'dr-btns' }, h('button', { class: 'btn small', 'data-act': 'suspend', onclick: () => suspendToggle(u, done) }, suspended ? 'Restore account' : 'Suspend account'))),
+      h('section', { class: 'dr-sec' }, h('h3', {}, 'History'),
+        h('p', { class: 'hint' }, 'Usage by day, subscription history and recent generations.'),
+        h('div', { class: 'dr-btns' }, h('button', { class: 'btn small', 'data-act': 'details', onclick: () => detailsModal(u) }, 'Open details'))),
+      u.is_admin ? null : h('section', { class: 'dr-sec danger-zone' }, h('h3', {}, 'Delete account'),
+        h('p', { class: 'hint' }, 'Removes the account and its records. You will be asked to type the email.'),
+        h('div', { class: 'dr-btns' }, h('button', { class: 'btn small danger', 'data-act': 'delete', onclick: () => deleteUserModal(u, done) }, 'Delete user…'))));
+    // ---- Limits (read-only here: the caps are per plan and live in Limits & Offers)
+    const cap = (v) => (v == null ? 'Unlimited' : num(v));
+    const bonusOn = cfgNow && cfgNow.free_unlimited_until && new Date(cfgNow.free_unlimited_until) > new Date() && !isPrem;
+    const pre = isPrem ? 'premium' : 'free';
+    panes.limits = h('div', {},
+      h('section', { class: 'dr-sec' }, h('h3', {}, 'Usage'), kv('Today', num(u.today)), kv('This week', num(u.week)), kv('This month', num(u.month)), kv('Total', num(u.total))),
+      h('section', { class: 'dr-sec' }, h('h3', {}, (isPrem ? 'Premium' : 'Free') + ' plan limits'),
+        cfgNow ? [kv('Daily generations', bonusOn ? 'Unlimited (bonus active)' : cap(cfgNow[pre + '_daily_limit'])), kv('Weekly generations', bonusOn ? 'Unlimited (bonus active)' : cap(cfgNow[pre + '_weekly_limit'])), kv('API keys per provider', cap(cfgNow[pre + '_max_keys_per_provider']))] : null,
+        h('p', { class: 'hint' }, 'Limits are set per plan, not per user. To change them, use Limits & Offers.'),
+        h('div', { class: 'dr-btns' }, h('button', { class: 'btn small', type: 'button', 'data-act': 'to-limits', onclick: () => { dirty = false; close(); go('limits'); } }, 'Open Limits & Offers'))));
+    // ---- Pages (loaded when the tab is first opened)
+    panes.pages = h('div', { id: 'user-pages-pane' });
+    const loadPages = async () => { try { const p = await userPagesPanel(u); panes.pages.replaceChildren(p); } catch (e) { panes.pages.replaceChildren(h('p', { class: 'hint' }, 'Could not load the page list: ' + e.message)); } };
+    const tabs = [['account', 'Account'], ['pages', 'Pages'], ['limits', 'Limits']];
+    const body = h('div', { class: 'dr-body', role: 'tabpanel' });
+    const tabBar = h('div', { class: 'dr-tabs', role: 'tablist' }, tabs.map(([k, l]) => h('button', { type: 'button', role: 'tab', 'data-tab': k, onclick: () => show(k) }, l)));
+    function show(k) {
+      tabBar.querySelectorAll('button').forEach((b) => { const on = b.dataset.tab === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      body.replaceChildren(panes[k]);
+      if (k === 'pages' && !built.pages) { built.pages = true; panes.pages.replaceChildren(h('p', { class: 'hint' }, 'Loading…')); loadPages(); }
+    }
+    const drawer = h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Manage ' + (u.email || u.id), 'data-user': u.email },
+      h('header', { class: 'dr-head' }, h('div', { class: 'dr-title' }, h('strong', {}, u.email || u.id),
+        h('div', { class: 'badges' }, h('span', { class: 'badge' + (isPrem ? ' premium' : '') }, isPrem ? 'Premium' : 'Free'), h('span', { class: 'badge' + (suspended ? ' suspended' : ' ok') }, u.status))),
+        h('button', { class: 'btn small ghost', type: 'button', id: 'btn-drawer-close', 'aria-label': 'Close', onclick: close }, '✕')),
+      tabBar, body);
+    const scrim = h('div', { class: 'drawer-scrim' }, drawer);
+    scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) close(); });
+    document.addEventListener('keydown', onKey);
+    document.body.append(scrim);
+    show('account');
+    drawer.querySelector('#btn-drawer-close').focus();
   }
   // Delete user: typed-email confirmation; the SERVER re-checks admin rights, the email match, and refuses self/admin accounts.
   function deleteUserModal(u, reload) {
@@ -388,10 +425,10 @@
   // ------------------------------------------------------- limits & offers
   // A limit field: "Unlimited" checkbox + number. null = unlimited. Returns {node, get, dirty}.
   function limitField(label, initial, presets, key) {
-    const unl = h('input', { type: 'checkbox', 'data-key': key + ':unl' }); unl.checked = initial == null;
-    const n = h('input', { type: 'number', min: '0', step: '1', 'data-key': key, value: initial == null ? '' : String(initial) });
+    const unl = h('input', { type: 'checkbox', 'data-key': key + ':unl', id: 'unl-' + key }); unl.checked = initial == null;
+    const n = h('input', { type: 'number', min: '0', step: '1', 'data-key': key, value: initial == null ? '' : String(initial), 'aria-label': label });
     const sync = () => { n.disabled = unl.checked; }; unl.addEventListener('change', sync); sync();
-    const node = h('div', { class: 'row limit' }, h('label', { class: 'name' }, label), n, h('label', {}, unl, ' Unlimited'),
+    const node = h('div', { class: 'row limit lim-row' }, h('label', { class: 'name', for: 'unl-' + key }, label), n, h('label', { class: 'lim-unl' }, unl, ' Unlimited'),
       h('div', { class: 'limit-chips' }, (presets || []).map((p) => h('span', { class: 'chip', onclick: () => { unl.checked = false; sync(); n.value = p; } }, String(p)))));
     const get = () => (unl.checked ? null : (n.value === '' ? undefined : Number(n.value)));
     return { node, get, initial };
@@ -416,35 +453,37 @@
     const bonusUntil = c.free_unlimited_until ? new Date(c.free_unlimited_until) : null;
     const bonusOn = bonusUntil && bonusUntil > new Date();
     const setBonus = async (iso) => { await act(() => rpc('admin_set_config', { p_key: 'free_unlimited_until', p_value: iso }), iso ? 'Free bonus set' : 'Free bonus turned off'); go('limits'); };
-    const custom = h('input', { type: 'datetime-local', id: 'bonus-custom' });
-    const save = h('button', { class: 'btn primary', id: 'btn-save-limits', onclick: async (ev) => {
-      ev.target.disabled = true;
+    const custom = h('input', { type: 'datetime-local', id: 'bonus-custom', 'aria-label': 'Bonus end' });
+    // One Save per card: it writes only that card's fields, each one only if it changed (same admin_set_config calls as before).
+    const saveBtn = (id, label, fields, advanced) => h('button', { class: 'btn primary small', id, 'data-save': label, onclick: async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
       try {
-        for (const [k, fld] of Object.entries(f)) {
-          const v = fld.get(); if (v === undefined) throw new Error('Enter a number or tick Unlimited');
-          if (v !== fld.initial) await rpc('admin_set_config', { p_key: keyOf[k], p_value: v });
-        }
-        for (const [k, el] of Object.entries(adv)) if (Number(el.value) !== Number(c[k])) await rpc('admin_set_config', { p_key: k, p_value: Number(el.value) });
-        toast('Limits saved — apps pick them up on their next refresh'); go('limits');
-      } catch (e) { toast(e.message, true); ev.target.disabled = false; }
-    } }, 'Save limits');
-    main.replaceChildren(h('div', { class: 'toolbar' }, h('h2', {}, 'Limits & Offers')),
-      h('p', { class: 'hint' }, 'Each limit is optional: tick Unlimited to remove it. Changes apply to everyone at once; desktop apps see them on their next refresh (a few minutes) and always at the start of a batch.'),
-      h('div', { class: 'card', id: 'bonus-card', style: 'margin-bottom:16px' }, h('h3', {}, 'Bonus — unlimited Free generations'),
-        bonusOn ? h('p', { class: 'warn', id: 'bonus-status' }, `Active until ${fmt(bonusUntil)}`) : h('p', { class: 'hint', id: 'bonus-status' }, 'Off. Free users use the limits below.'),
-        h('div', { class: 'row' }, [['1 day', 1], ['3 days', 3], ['7 days', 7], ['30 days', 30]].map(([l, d]) =>
-          h('button', { class: 'btn small gold', 'data-bonus': d, onclick: () => setBonus(new Date(Date.now() + d * 864e5).toISOString()) }, '+' + l)),
-          custom, h('button', { class: 'btn small', id: 'btn-bonus-custom', onclick: () => custom.value ? setBonus(new Date(custom.value).toISOString()) : toast('Pick a date and time', true) }, 'Until…'),
-          h('button', { class: 'btn small danger', id: 'btn-bonus-off', onclick: () => setBonus(null) }, 'Turn off')),
-        h('p', { class: 'hint' }, 'While a bonus is active Free has no daily/weekly cap (API-key limit is unchanged). It ends by itself at the chosen time.')),
+        if (advanced) { for (const [k, el] of Object.entries(adv)) if (Number(el.value) !== Number(c[k])) await rpc('admin_set_config', { p_key: k, p_value: Number(el.value) }); }
+        else for (const k of fields) { const v = f[k].get(); if (v === undefined) throw new Error('Enter a number or tick Unlimited'); if (v !== f[k].initial) await rpc('admin_set_config', { p_key: keyOf[k], p_value: v }); }
+        toast('Saved — apps pick the new limits up on their next refresh'); go('limits');
+      } catch (e) { toast(e.message, true); b.disabled = false; }
+    } }, 'Save');
+    const offerRow = h('tr', { 'data-offer': 'free_unlimited', id: 'offer-free-unlimited' },
+      h('td', {}, h('strong', {}, 'Free bonus'), h('div', { class: 'hint' }, 'No daily / weekly cap for Free (API-key limit unchanged)')),
+      h('td', {}, 'Free'), h('td', { id: 'bonus-status' }, bonusOn ? fmt(bonusUntil) : '—'),
+      h('td', {}, h('span', { class: 'badge' + (bonusOn ? ' ok' : '') }, bonusOn ? 'Active' : 'Off')),
+      h('td', { class: 'actions' }, h('button', { class: 'btn small danger', id: 'btn-bonus-off', disabled: !bonusOn, onclick: () => setBonus(null) }, 'Turn off')));
+    main.replaceChildren(
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'Limits & Offers'),
+        h('p', { class: 'hint page-sub' }, 'Tick Unlimited to remove a limit. Changes apply to everyone; desktop apps see them within a few minutes and at the start of every batch.'))),
       h('div', { class: 'two' },
-        h('div', { class: 'card', id: 'free-card' }, h('h3', {}, 'Free plan'), f.fd.node, f.fw.node, f.fk.node),
-        h('div', { class: 'card', id: 'premium-card' }, h('h3', {}, 'Premium plan'), f.pd.node, f.pw.node, f.pk.node)),
-      h('div', { class: 'card', style: 'margin-bottom:16px' }, h('h3', {}, 'Advanced'),
-        [['Max files per batch (everyone)', 'premium_max_reservation'], ['Hold unused slots for (minutes)', 'reservation_ttl_minutes'],
+        h('section', { class: 'card', id: 'free-card' }, h('div', { class: 'card-head' }, h('h3', {}, 'Free plan'), saveBtn('btn-save-free', 'free', ['fd', 'fw', 'fk'])), f.fd.node, f.fw.node, f.fk.node),
+        h('section', { class: 'card', id: 'premium-card' }, h('div', { class: 'card-head' }, h('h3', {}, 'Premium plan'), saveBtn('btn-save-premium', 'premium', ['pd', 'pw', 'pk'])), f.pd.node, f.pw.node, f.pk.node)),
+      h('section', { class: 'card flush', id: 'bonus-card' }, h('h3', {}, 'Offers'),
+        h('div', { class: 'tablewrap' }, h('table', { id: 'offers-table' }, h('thead', {}, h('tr', {}, ['Offer', 'Plan', 'Ends', 'Status', ''].map((x) => h('th', {}, x)))), h('tbody', {}, offerRow))),
+        h('div', { class: 'offer-set' }, h('span', { class: 'hint' }, 'Start the Free bonus for'),
+          [['1 day', 1], ['3 days', 3], ['7 days', 7], ['30 days', 30]].map(([l, d]) => h('button', { class: 'btn small gold', 'data-bonus': d, onclick: () => setBonus(new Date(Date.now() + d * 864e5).toISOString()) }, l)),
+          h('span', { class: 'hint' }, 'or until'), custom,
+          h('button', { class: 'btn small', id: 'btn-bonus-custom', onclick: () => custom.value ? setBonus(new Date(custom.value).toISOString()) : toast('Pick a date and time', true) }, 'Set'))),
+      h('section', { class: 'card', id: 'adv-card' }, h('div', { class: 'card-head' }, h('h3', {}, 'Advanced'), saveBtn('btn-save-advanced', 'advanced', null, true)),
+        h('div', { class: 'adv-grid' }, [['Max files per batch (everyone)', 'premium_max_reservation'], ['Hold unused slots for (minutes)', 'reservation_ttl_minutes'],
          ['"Online" if seen within (seconds)', 'online_threshold_seconds'], ['App heartbeat every (seconds)', 'heartbeat_interval_seconds']]
-          .map(([l, k]) => h('div', { class: 'row' }, h('label', { class: 'name' }, l), adv[k]))),
-      save);
+          .map(([l, k]) => h('div', { class: 'row' }, h('label', { class: 'name', for: adv[k].id }, l), adv[k])))));
   }
 
   // -------------------------------------------------------- payment info
@@ -456,265 +495,171 @@
       premium_contact_text: h('input', { type: 'text', id: 'pay-contact', value: c.premium_contact_text || '', maxlength: '600' }),
       premium_instructions: h('textarea', { id: 'pay-instructions', maxlength: '600' }, c.premium_instructions || ''),
     };
-    main.replaceChildren(h('div', { class: 'toolbar' }, h('h2', {}, 'Premium payment info')),
-      h('p', { class: 'hint' }, 'Shown to users on the “I have Premium Access” screen inside MetaZone. Nothing here is stored in the app.'),
-      h('div', { class: 'card' },
-        h('div', { class: 'field' }, h('label', {}, 'bKash number'), inputs.premium_bkash_number),
-        h('div', { class: 'field' }, h('label', {}, 'Price text (e.g. “Premium: 30 days — 500 BDT”)'), inputs.premium_price_text),
-        h('div', { class: 'field' }, h('label', {}, 'Contact line (e.g. WhatsApp / Facebook)'), inputs.premium_contact_text),
-        h('div', { class: 'field' }, h('label', {}, 'Instructions'), inputs.premium_instructions),
-        h('button', { class: 'btn primary', id: 'btn-save-payment', onclick: async (ev) => {
-          ev.target.disabled = true;
-          try { for (const [k, el] of Object.entries(inputs)) if ((el.value || '') !== (c[k] || '')) await rpc('admin_set_config', { p_key: k, p_value: el.value });
-                toast('Payment info saved'); go('payment'); }
-          catch (e) { toast(e.message, true); ev.target.disabled = false; } } }, 'Save')));
+    const pv = { price: h('div', { class: 'pv-price' }), bkash: h('div', { class: 'pv-bkash' }), ins: h('p', { class: 'pv-ins' }), contact: h('div', { class: 'pv-contact' }) };
+    const empty = (t) => h('span', { class: 'hint' }, t);
+    const draw = () => {
+      const v = (k) => inputs[k].value.trim();
+      pv.price.replaceChildren(v('premium_price_text') || empty('Price text is empty'));
+      pv.bkash.replaceChildren(...(v('premium_bkash_number') ? [h('span', { class: 'hint' }, 'bKash '), h('b', {}, v('premium_bkash_number'))] : [empty('No bKash number')]));
+      pv.ins.replaceChildren(v('premium_instructions') || '');
+      pv.contact.replaceChildren(v('premium_contact_text') || empty('No contact line'));
+    };
+    Object.values(inputs).forEach((el) => el.addEventListener('input', draw)); draw();
+    main.replaceChildren(
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'Payment info'),
+        h('p', { class: 'hint page-sub' }, 'Shown to users on the “I have Premium Access” screen inside MetaZone. Nothing here is stored in the app.'))),
+      h('section', { class: 'card pay-grid', id: 'pay-card' },
+        h('div', { class: 'pay-form' },
+          h('div', { class: 'field' }, h('label', { for: 'pay-bkash' }, 'bKash number'), inputs.premium_bkash_number),
+          h('div', { class: 'field' }, h('label', { for: 'pay-price' }, 'Price text (e.g. “Premium: 30 days — 500 BDT”)'), inputs.premium_price_text),
+          h('div', { class: 'field' }, h('label', { for: 'pay-contact' }, 'Contact line (e.g. WhatsApp / Facebook)'), inputs.premium_contact_text),
+          h('div', { class: 'field' }, h('label', { for: 'pay-instructions' }, 'Instructions'), inputs.premium_instructions),
+          h('button', { class: 'btn primary', id: 'btn-save-payment', onclick: async (ev) => {
+            const b = ev.currentTarget; b.disabled = true;
+            try { for (const [k, el] of Object.entries(inputs)) if ((el.value || '') !== (c[k] || '')) await rpc('admin_set_config', { p_key: k, p_value: el.value });
+                  toast('Payment info saved'); go('payment'); }
+            catch (e) { toast(e.message, true); b.disabled = false; } } }, 'Save')),
+        h('aside', { class: 'pay-preview', id: 'pay-preview', 'aria-label': 'How users see it' }, h('h3', {}, 'How users see it'),
+          h('div', { class: 'pv-box' }, h('div', { class: 'pv-title' }, 'Get Premium'), pv.price, pv.bkash, pv.ins, pv.contact),
+          h('p', { class: 'hint' }, 'Approximate: the app lays these four texts out in its own style.'))));
   }
 
   // -------------------------------------------------------------- notices
-  async function pageNotices(main) {
+  async function pageNotices(main, selId) {
     const list = await rpc('admin_list_notices');
-    const rows = h('tbody', { id: 'notice-rows' }, list.map((n) => h('tr', { 'data-id': n.id },
-      h('td', { style: 'white-space:normal;max-width:380px' }, n.body), h('td', {}, n.archived ? 'archived' : (n.active ? 'active' : 'off')),
-      h('td', {}, n.show_immediately ? 'yes' : '—'), h('td', {}, fmt(n.starts_at)), h('td', {}, fmt(n.ends_at)), h('td', {}, String(n.priority)),
-      h('td', { class: 'actions' },
-        h('button', { class: 'btn small', 'data-act': 'edit', onclick: () => noticeModal(n) }, 'Edit'),
-        h('button', { class: 'btn small', 'data-act': 'toggle', onclick: async () => { await act(() => rpc('admin_upsert_notice', { p_id: n.id, p_body: n.body, p_active: !n.active, p_starts_at: n.starts_at, p_ends_at: n.ends_at, p_show_immediately: n.show_immediately, p_priority: n.priority })); go('notices'); } }, n.active ? 'Deactivate' : 'Activate'),
-        h('button', { class: 'btn small', 'data-act': 'archive', onclick: async () => { await act(() => rpc('admin_archive_notice', { p_id: n.id, p_archived: !n.archived })); go('notices'); } }, n.archived ? 'Unarchive' : 'Archive'),
-        h('button', { class: 'btn small danger', 'data-act': 'delete', onclick: () => confirmBox('Delete notice', 'This cannot be undone.', 'Delete', async () => { await act(() => rpc('admin_delete_notice', { p_id: n.id }), 'Deleted'); go('notices'); }) }, 'Delete')))));
-    main.replaceChildren(h('div', { class: 'toolbar' }, h('h2', {}, 'Notices'), h('button', { class: 'btn primary', id: 'btn-new-notice', onclick: () => noticeModal(null) }, 'New notice')),
-      h('p', { class: 'banner' }, 'Shown in MetaZone as a ticker under the header: each active notice once per day per user, highest priority first. Apps pick new notices up within ~5 minutes.'),
-      h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Text', 'State', 'Show now', 'Starts', 'Ends', 'Priority', 'Actions'].map((x) => h('th', {}, x)))), rows)));
+    let sel = selId ? list.find((x) => x.id === selId) || null : null;
+    const state = (n) => (n.archived ? ['archived', ''] : n.active ? ['active', ' ok'] : ['off', '']);
+    const rows = h('div', { id: 'notice-rows', class: 'nt-list', role: 'list' });
+    const editor = h('section', { class: 'card nt-editor', id: 'notice-editor' });
+    const reload = (id) => act(() => pageNotices(main, id));
+    const pick = (n) => { sel = n; drawList(); drawEditor(); };
+    function drawList() {
+      rows.replaceChildren(...(list.length ? list.map((n) => {
+        const [lab, cls] = state(n);
+        return h('button', { type: 'button', class: 'nt-item' + (sel && sel.id === n.id ? ' on' : ''), role: 'listitem', 'data-id': n.id, onclick: () => pick(n) },
+          h('span', { class: 'nt-body' }, n.body), h('span', { class: 'nt-meta' }, h('span', { class: 'badge' + cls }, lab), n.show_immediately ? h('span', { class: 'badge' }, 'now') : null,
+            h('small', {}, 'Priority ' + n.priority + (n.ends_at ? ' · ends ' + fmtDay(n.ends_at) : ''))));
+      }) : [h('p', { class: 'empty' }, 'No notices yet.')]));
+    }
+    function drawEditor() {
+      const n = sel;
+      const body = h('textarea', { id: 'notice-body', maxlength: '300', placeholder: '🚀 MetaZone v1.0.0 is now available — please update.' }, n ? n.body : '');
+      const count = h('span', { class: 'hint' });
+      const upd = () => { count.textContent = body.value.length + ' / 300'; }; body.addEventListener('input', upd); upd();
+      const active = h('input', { type: 'checkbox', id: 'notice-active' }); active.checked = n ? n.active : true;
+      const now = h('input', { type: 'checkbox', id: 'notice-now' }); now.checked = n ? n.show_immediately : false;
+      const st = h('input', { type: 'datetime-local', id: 'notice-start', value: n ? localVal(n.starts_at) : '' });
+      const en = h('input', { type: 'datetime-local', id: 'notice-end', value: n ? localVal(n.ends_at) : '' });
+      const pr = h('input', { type: 'number', id: 'notice-priority', value: n ? String(n.priority) : '0' });
+      const payload = () => ({ p_id: n ? n.id : null, p_body: body.value.trim(), p_active: active.checked,
+        p_starts_at: st.value ? new Date(st.value).toISOString() : null, p_ends_at: en.value ? new Date(en.value).toISOString() : null,
+        p_show_immediately: now.checked, p_priority: Number(pr.value || 0) });
+      editor.replaceChildren(
+        h('div', { class: 'card-head' }, h('h3', {}, n ? 'Edit notice' : 'New notice'), n ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => pick(null) }, 'New notice instead') : null),
+        h('div', { class: 'field' }, h('label', { for: 'notice-body' }, 'Text (max 300 characters)'), body, count),
+        h('div', { class: 'row' }, h('label', {}, active, ' Active'), h('label', {}, now, ' Show immediately (ignore start time)')),
+        h('div', { class: 'row' }, h('label', { class: 'name', for: 'notice-start' }, 'Starts'), st, h('label', { class: 'name', for: 'notice-end' }, 'Ends'), en),
+        h('div', { class: 'row' }, h('label', { class: 'name', for: 'notice-priority' }, 'Priority (higher first)'), pr),
+        h('div', { class: 'dr-btns' },
+          h('button', { class: 'btn primary', id: 'btn-save-notice', type: 'button', onclick: async (ev) => {
+            if (!body.value.trim()) { toast('Write the notice text first', true); return; }
+            const b = ev.currentTarget; b.disabled = true;
+            try { const r = await act(() => rpc('admin_upsert_notice', payload()), 'Notice saved'); await reload(n ? n.id : (r != null ? r : null)); } catch (e) { b.disabled = false; }
+          } }, 'Save'),
+          n ? [
+            h('button', { class: 'btn', type: 'button', 'data-act': 'toggle', onclick: async () => { await act(() => rpc('admin_upsert_notice', { p_id: n.id, p_body: n.body, p_active: !n.active, p_starts_at: n.starts_at, p_ends_at: n.ends_at, p_show_immediately: n.show_immediately, p_priority: n.priority })); reload(n.id); } }, n.active ? 'Deactivate' : 'Activate'),
+            h('button', { class: 'btn', type: 'button', 'data-act': 'archive', onclick: async () => { await act(() => rpc('admin_archive_notice', { p_id: n.id, p_archived: !n.archived })); reload(n.id); } }, n.archived ? 'Unarchive' : 'Archive'),
+            h('button', { class: 'btn danger', type: 'button', 'data-act': 'delete', onclick: () => confirmBox('Delete notice', 'This cannot be undone.', 'Delete', async () => { await act(() => rpc('admin_delete_notice', { p_id: n.id }), 'Deleted'); reload(null); }) }, 'Delete')] : null));
+    }
+    drawList(); drawEditor();
+    main.replaceChildren(
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'Notices'),
+        h('p', { class: 'hint page-sub' }, 'Shown in MetaZone as a ticker under the header: each active notice once per day per user, highest priority first. Apps pick new notices up within ~5 minutes.')),
+        h('div', { class: 'ph-actions' }, h('button', { class: 'btn primary', id: 'btn-new-notice', onclick: () => pick(null) }, 'New notice'))),
+      h('div', { class: 'nt-grid' }, rows, editor));
   }
   const localVal = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
-  function noticeModal(n) {
-    const body = h('textarea', { id: 'notice-body', maxlength: '300', placeholder: '🚀 MetaZone v1.0.0 is now available — please update.' }, n ? n.body : '');
-    const active = h('input', { type: 'checkbox', id: 'notice-active' }); active.checked = n ? n.active : true;
-    const now = h('input', { type: 'checkbox', id: 'notice-now' }); now.checked = n ? n.show_immediately : false;
-    const st = h('input', { type: 'datetime-local', id: 'notice-start', value: n ? localVal(n.starts_at) : '' });
-    const en = h('input', { type: 'datetime-local', id: 'notice-end', value: n ? localVal(n.ends_at) : '' });
-    const pr = h('input', { type: 'number', id: 'notice-priority', value: n ? String(n.priority) : '0' });
-    modal(n ? 'Edit notice' : 'New notice', h('div', {},
-      h('div', { class: 'field' }, h('label', {}, 'Text (max 300 characters)'), body),
-      h('div', { class: 'row' }, h('label', {}, active, ' Active'), h('label', {}, now, ' Show immediately (ignore start time)')),
-      h('div', { class: 'row' }, h('label', { class: 'name' }, 'Starts'), st, h('label', { class: 'name' }, 'Ends'), en),
-      h('div', { class: 'row' }, h('label', { class: 'name' }, 'Priority (higher first)'), pr)),
-    [{ label: 'Cancel', run: (c) => c() }, { label: 'Save', cls: 'primary', run: async (c) => {
-      if (!body.value.trim()) { toast('Write the notice text first', true); return true; }
-      await act(() => rpc('admin_upsert_notice', { p_id: n ? n.id : null, p_body: body.value.trim(), p_active: active.checked,
-        p_starts_at: st.value ? new Date(st.value).toISOString() : null, p_ends_at: en.value ? new Date(en.value).toISOString() : null,
-        p_show_immediately: now.checked, p_priority: Number(pr.value || 0) }), 'Notice saved');
-      c(); go('notices'); } }]);
-  }
-
-  // ------------------------------------------------- Step 4.3A: Dashboard Shortcuts (configuration only; the app Dashboard does not read this yet)
-  // Reads get_my_dashboard_shortcuts(), edits a DRAFT in the browser, saves with admin_set_dashboard_shortcuts({ p_keys }). The list shown as
-  // "saved" only ever changes after the server's answer matches what was sent; the draft never counts as saved. Needs migration 0015.
-  function shortcutsCard(pageList) {
-    const supported = ADDON.supportedShortcutPages(pageList);
-    const info = new Map((Array.isArray(pageList) ? pageList : []).map((p) => [p.page_key, p]));
-    const labelOf = (k) => (info.get(k) && info.get(k).label) || k;
-    const box = h('div', { id: 'shortcuts-body' });
-    const st = { phase: 'loading', saved: null, draft: null, msg: null, kind: null };   // phase: loading | ready | saving | missing | error
-    const alive = () => box.isConnected;
-    const say = (kind, msg) => { st.kind = kind; st.msg = msg; };
-
-    async function load() {
-      st.phase = 'loading'; say(null, null); draw();
-      try {
-        const keys = ADDON.parseShortcutsResult(await rpc('get_my_dashboard_shortcuts'));
-        if (!alive()) return;
-        if (!keys) { st.phase = 'error'; say('err', 'The server answered, but not with a shortcut list. Nothing was changed.'); }
-        else { st.phase = 'ready'; st.saved = keys; st.draft = keys.slice(); }
-      } catch (e) {
-        if (!alive()) return;
-        if (ADDON.isMissingRpcError(e.message, 'get_my_dashboard_shortcuts')) st.phase = 'missing';
-        else { st.phase = 'error'; say('err', 'Could not load the shortcut list: ' + e.message); }
-      }
-      draw();
-    }
-    async function save() {
-      const keys = st.draft.slice(), problems = ADDON.shortcutProblems(keys, supported);
-      if (problems.length) { say('err', problems.join(' ')); draw(); return; }
-      st.phase = 'saving'; say(null, 'Saving… waiting for the server to confirm.'); draw();
-      const call = ADDON.shortcutsSaveCall(keys);
-      try {
-        const data = await rpc(call.fn, call.params);
-        if (!alive()) return;
-        if (ADDON.shortcutsConfirmed(data, keys)) {
-          st.phase = 'ready'; st.saved = keys; st.draft = keys.slice(); say('ok', 'Saved. The server confirmed this list.'); toast('Dashboard shortcuts saved');
-        } else {
-          st.phase = 'error'; say('err', 'The server did not return the list that was sent, so the save is NOT confirmed. Use “Reload from server” to see what is stored.');
-        }
-      } catch (e) {
-        if (!alive()) return;
-        st.phase = ADDON.isMissingRpcError(e.message, 'admin_set_dashboard_shortcuts') ? 'missing' : 'ready';
-        if (st.phase === 'ready') say('err', 'Not saved: ' + e.message + ' (If this was a network error the server may or may not have stored it: use “Reload from server”.)');
-        if (st.phase === 'ready') toast('Dashboard shortcuts not saved', true);
-      }
-      draw();
-    }
-    const edit = (r) => { if (r.error) say('err', r.error); else { st.draft = r.list; say(null, null); } draw(); };
-    function resetDefault() {
-      const problems = ADDON.shortcutProblems(ADDON.SHORTCUT_DEFAULT, supported);
-      if (problems.length) { say('err', 'The default list cannot be used here: ' + problems.join(' ')); draw(); return; }
-      st.draft = ADDON.SHORTCUT_DEFAULT.slice(); say('info', 'Default list loaded into the editor. It is NOT saved until you press Save.'); draw();
-    }
-
-    function draw() {
-      const kids = [];
-      if (st.phase === 'loading') kids.push(h('p', { class: 'hint', 'data-state': 'loading' }, 'Loading shortcuts…'));
-      else if (st.phase === 'missing') kids.push(h('p', { class: 'hint', 'data-state': 'missing' }, 'Migration 0015 (dashboard shortcuts) is not applied on this server, so the list cannot be loaded or saved. Apply 0015_dashboard_shortcuts.sql first.'));
-      else if (st.phase === 'error' && !st.draft) kids.push(h('p', { class: 'hint', 'data-state': 'error' }, '⚠ ' + st.msg), h('button', { class: 'btn small', type: 'button', 'data-act': 'sc-reload', onclick: load }, 'Try again'));
-      else {
-        const busy = st.phase === 'saving', draft = st.draft, full = draft.length >= ADDON.SHORTCUT_MAX;
-        const dirty = !ADDON.shortcutsEqual(draft, st.saved), problems = ADDON.shortcutProblems(draft, supported);
-        const rows = draft.map((k, i) => {
-          const req = ADDON.SHORTCUT_REQUIRED.includes(k), p = info.get(k);
-          return h('li', { 'data-key': k, style: 'display:flex;align-items:center;gap:8px;padding:5px 0;flex-wrap:wrap' },
-            h('span', { class: 'hint', style: 'width:1.6em' }, String(i + 1) + '.'), h('strong', {}, labelOf(k)), h('code', {}, k),
-            req ? h('span', { class: 'badge' }, 'Always included') : null,
-            p && p.enabled === false && !req ? h('span', { class: 'badge suspended', title: 'This page is switched off for everyone, so the app hides its button.' }, 'Page is off') : null,
-            h('span', { style: 'margin-left:auto;display:flex;gap:5px' },
-              h('button', { class: 'btn small', type: 'button', 'data-act': 'sc-up', disabled: busy || i === 0, title: 'Move up', onclick: () => edit(ADDON.shortcutMove(draft, k, -1)) }, '↑'),
-              h('button', { class: 'btn small', type: 'button', 'data-act': 'sc-down', disabled: busy || i === draft.length - 1, title: 'Move down', onclick: () => edit(ADDON.shortcutMove(draft, k, 1)) }, '↓'),
-              h('button', { class: 'btn small danger', type: 'button', 'data-act': 'sc-remove', disabled: busy || req, title: req ? 'Home and Settings cannot be removed' : 'Remove from the shortcuts', onclick: () => edit(ADDON.shortcutRemove(draft, k)) }, 'Remove')));
-        });
-        const choices = supported.filter((x) => !draft.includes(x.key));
-        const sel = h('select', { id: 'shortcuts-add-select', disabled: busy || full || !choices.length, 'aria-label': 'Page to add' },
-          choices.map((x) => h('option', { value: x.key }, `${x.label} (${x.key})`)));
-        kids.push(
-          h('ol', { id: 'shortcuts-list', style: 'list-style:none;margin:0 0 8px;padding:0' }, rows),
-          h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0' }, sel,
-            h('button', { class: 'btn small', type: 'button', 'data-act': 'sc-add', disabled: busy || full || !choices.length, onclick: () => edit(ADDON.shortcutAdd(draft, sel.value, supported)) }, 'Add'),
-            h('span', { class: 'hint', 'data-hint': 'sc-count' }, `${draft.length} of ${ADDON.SHORTCUT_MAX}` + (full ? ' (full)' : !choices.length ? ' (no other page to add)' : ''))),
-          h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' },
-            h('button', { class: 'btn primary', type: 'button', 'data-act': 'sc-save', disabled: busy || !dirty || problems.length > 0, onclick: save }, busy ? 'Saving…' : 'Save shortcuts'),
-            h('button', { class: 'btn', type: 'button', 'data-act': 'sc-default', disabled: busy, onclick: resetDefault, title: 'Fills the editor with the default list; nothing is saved until you press Save' }, 'Reset to default'),
-            h('button', { class: 'btn ghost', type: 'button', 'data-act': 'sc-reload', disabled: busy, onclick: load }, 'Reload from server')),
-          dirty && !busy ? h('p', { class: 'hint', 'data-state': 'dirty' }, 'Unsaved changes.') : null,
-          problems.length ? h('p', { class: 'hint', 'data-state': 'problems' }, '⚠ ' + problems.join(' ')) : null);
-      }
-      if (st.msg && st.phase !== 'loading') kids.push(h('p', { class: 'hint', 'data-state': st.kind || 'info', role: st.kind === 'err' ? 'alert' : 'status' }, (st.kind === 'ok' ? '✓ ' : st.kind === 'err' ? '⚠ ' : '') + st.msg));
-      box.replaceChildren(...kids);
-    }
-    load();
-    return h('div', { class: 'card', id: 'shortcuts-card', style: 'margin:14px 0' },
-      h('h3', {}, 'Dashboard Shortcuts'),
-      h('p', { class: 'hint' }, `The buttons of the app's Dashboard (up to ${ADDON.SHORTCUT_MAX}, in this order). Home and Settings always stay. A page that is switched off for a user is hidden for that user. This only saves the list on the server: the app's Dashboard does not use it yet.`),
-      box);
-  }
 
   // ------------------------------------------------------------------ pages
-  // v0.9.9.4: switch the app's pages on/off -- for everyone (this tab) or for one user (Users -> Pages).
-  // A per-user setting beats the global one. Home and Settings are locked (always on). The app hides a
-  // switched-off page; for the three AI pages (Meta, Image to Prompt, Prompt-to-Prompt) the server also
-  // refuses their generation batches.
+  // V8 Part 22. Columns: Page, Free, Premium, Left menu, Global Switch, Changed. The Global Switch turns a page off for everyone: Free, Premium and
+  // per-user settings are then ignored (never deleted) until it is turned on again. A per-user exception (Users -> Manage -> Pages) beats the
+  // Free / Premium switches but never the Global Switch. Home and Settings are protected (always on).
+  const isProt = (p) => !!(p.locked || p.protected || PAGES.isProtectedPage(p.page_key));
+  const isGlobalOff = (p) => !isProt(p) && (p.global_off === true || p.enabled === false);   // global_off from 0040; enabled=false on an older server
+  // Compact pill switch: a real button (keyboard + screen reader), state in aria-checked.
+  const pill = (on, attrs, label) => h('button', Object.assign({ type: 'button', class: 'sw' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!on), 'aria-label': label }, attrs),
+    h('span', { class: 'sw-knob' }), h('span', { class: 'sw-text' }, on ? 'On' : 'Off'));
   async function pagePages(main) {
     const list = await rpc('admin_list_pages');
-    // Step 4.B (migration 0016): where a page shows. null = the server has no 0016 yet (the placement controls then say so).
+    // Migration 0016: where a page shows. null = the server has no 0016 yet (the Left menu cells then say so).
     let placement = null;
-    try { placement = ADDON.parsePlacement(await rpc('admin_list_page_placement')); } catch (e) { placement = null; }
-    // v0.9.9.9: every page has a Free switch and a Premium switch (migration 0011). A page reaches a user when the "Everyone" master
-    // switch is on AND the switch for the user's plan is on -- unless you forced it on/off for that one account (Users -> Pages), which wins.
-    const planBtn = (p, plan) => {
-      const key = plan === 'free' ? 'enabled_free' : 'enabled_premium', on = p[key] !== false;
-      if (p.locked || p.protected || ADDON.isProtectedPage(p.page_key)) return 'Always on';
-      return h('button', { class: 'btn small' + (on ? '' : ' danger'), 'data-act': 'plan-' + plan, title: `${on ? 'Switch off' : 'Switch on'} for ${plan} accounts`, onclick: async () => {
+    try { placement = PAGES.parsePlacement(await rpc('admin_list_page_placement')); } catch (e) { placement = null; }
+    const planCell = (p, plan) => {
+      if (isProt(p)) return h('span', { class: 'hint' }, 'Always on');
+      const key = plan === 'free' ? 'enabled_free' : 'enabled_premium', on = p[key] !== false, off = isGlobalOff(p);
+      return pill(on, { 'data-act': 'plan-' + plan, disabled: off, title: off ? 'Off for everyone (Global Switch)' : `${on ? 'Switch off' : 'Switch on'} for ${plan} accounts`, onclick: async () => {
         const go2 = async () => { await act(() => rpc('admin_set_page_plan_access', { p_key: p.page_key, p_free: plan === 'free' ? !on : null, p_premium: plan === 'premium' ? !on : null }), `${p.label}: ${plan} ${on ? 'off' : 'on'}`); go('pages'); };
-        if (on) confirmBox(`Switch ${p.label} off for ${plan} users?`, `Every ${plan} account loses it, except accounts you have forced it ON for (Users → Pages). Their data is not touched.`, 'Switch off', go2); else go2();
-      } }, h('span', { class: 'dot' + (on ? ' on' : '') }), on ? 'On' : 'Off');
+        if (on) confirmBox(`Switch ${p.label} off for ${plan} users?`, `Every ${plan} account loses it, except accounts you have forced it ON for (Users → Manage → Pages). Their data is not touched.`, 'Switch off', go2); else go2();
+      } }, `${p.label} for ${plan} accounts`);
     };
-    // Left navigation = PLACEMENT only. Hiding a page here does not disable it (use "Turn off for everyone" for that) and does not touch
-    // the Dashboard shortcuts, which are configured separately above.
+    // Left menu = PLACEMENT only: hiding a page here does not disable it (the Global Switch does that).
     const navCell = (p) => {
       if (p.kind !== 'page') return '—';
       if (placement === null) return h('span', { class: 'hint', 'data-state': 'missing', title: 'Apply migration 0016 first' }, 'needs 0016');
       const pl = placement[p.page_key];
       if (!pl) return '—';
-      if (p.locked || p.protected || pl.protected) return 'Always shown';
-      const on = pl.nav_visible;
-      return h('button', { class: 'btn small' + (on ? '' : ' danger'), 'data-act': 'nav', title: on ? 'Remove from the left navigation (the page stays available)' : 'Show in the left navigation',
+      if (isProt(p) || pl.protected) return h('span', { class: 'hint' }, 'Always shown');
+      const on = pl.nav_visible, off = isGlobalOff(p);
+      return h('button', { type: 'button', class: 'btn small' + (on ? '' : ' danger'), 'data-act': 'nav', disabled: off, title: off ? 'Off for everyone (Global Switch)' : on ? 'Remove from the left menu (the page stays available)' : 'Show in the left menu',
         onclick: async () => {
-          const call = ADDON.navVisibleCall(p.page_key, !on);
-          try { const data = await rpc(call.fn, call.args); if (!ADDON.navConfirmed(data, p.page_key, !on)) throw new Error('The server did not confirm the change.'); toast(`${p.label}: ${on ? 'hidden from' : 'shown in'} the left navigation`); }
+          const call = PAGES.navVisibleCall(p.page_key, !on);
+          try { const data = await rpc(call.fn, call.args); if (!PAGES.navConfirmed(data, p.page_key, !on)) throw new Error('The server did not confirm the change.'); toast(`${p.label}: ${on ? 'hidden from' : 'shown in'} the left menu`); }
           catch (e) { toast('Not changed: ' + e.message, true); }
           go('pages');
         } }, h('span', { class: 'dot' + (on ? ' on' : '') }), on ? 'Shown' : 'Hidden');
     };
-    const hints = {};      // Tracker is a normal built-in page (migration 0020); no page needs an extra note
-    const pageRow = (p) => h('tr', { 'data-page': p.page_key },
-      h('td', {}, p.label, hints[p.page_key] ? h('div', { class: 'hint', 'data-hint': p.page_key }, hints[p.page_key]) : null), h('td', {}, h('code', {}, p.page_key)),
-      h('td', { 'data-col': 'free' }, planBtn(p, 'free')),
-      h('td', { 'data-col': 'premium' }, planBtn(p, 'premium')),
-      h('td', {}, h('span', { class: 'dot' + (p.enabled || p.locked ? ' on' : '') }), p.locked || p.protected ? 'Always on (protected)' : (p.enabled ? 'On' : 'Off for everyone')),
+    const globalCell = (p) => {
+      if (isProt(p)) return h('span', { class: 'hint', title: 'Protected: cannot be switched off' }, 'Always on');
+      const on = !isGlobalOff(p);
+      return pill(on, { 'data-act': 'toggle', title: on ? 'Turn off for everyone' : 'Turn on for everyone', onclick: async () => {
+        const go2 = async () => { await act(() => rpc('admin_set_page_enabled', { p_key: p.page_key, p_enabled: !on }), `${p.label} turned ${on ? 'off' : 'on'} for everyone`); go('pages'); };
+        if (on) confirmBox(`Turn off ${p.label} for everyone?`, 'Free, Premium and per-user settings stop applying until you turn it on again. They are kept.', 'Turn off', go2); else go2();
+      } }, `${p.label} Global Switch`);
+    };
+    const pageRow = (p) => h('tr', { 'data-page': p.page_key, class: isGlobalOff(p) ? 'row-off' : null, title: p.page_key },
+      h('td', { 'data-col': 'page' }, h('strong', {}, p.label), isGlobalOff(p) ? h('span', { class: 'badge off-tag', 'data-tag': 'global-off' }, 'Off for everyone') : null),
+      h('td', { 'data-col': 'free' }, planCell(p, 'free')),
+      h('td', { 'data-col': 'premium' }, planCell(p, 'premium')),
       h('td', { 'data-col': 'nav' }, navCell(p)),
-      h('td', {}, p.overrides_on || p.overrides_off
-        ? [p.overrides_on ? h('span', { class: 'badge', style: 'margin-right:6px' }, `${p.overrides_on} forced on`) : null,
-           p.overrides_off ? h('span', { class: 'badge suspended' }, `${p.overrides_off} forced off`) : null]
-        : '—'),
-      h('td', { 'data-col': 'changed', class: 'hint' }, p.updated_at ? [fmtShort(p.updated_at), p.updated_by_email ? h('div', {}, p.updated_by_email) : null] : '—'),
-      h('td', { class: 'actions' }, p.locked || p.protected ? '—' :
-        h('button', { class: 'btn small' + (p.enabled ? ' danger' : ''), 'data-act': 'toggle', onclick: async () => {
-          const go2 = async () => { await act(() => rpc('admin_set_page_enabled', { p_key: p.page_key, p_enabled: !p.enabled }), `${p.label} turned ${p.enabled ? 'off' : 'on'}`); go('pages'); };
-          if (p.enabled) confirmBox(`Turn off ${p.label} for everyone?`, 'It disappears for every user, whatever their plan - including accounts you forced it ON for. Their data is not touched.', 'Turn off', go2); else go2();
-        } }, p.enabled ? 'Turn off for everyone' : 'Turn on')));
+      h('td', { 'data-col': 'global' }, globalCell(p)),
+      h('td', { 'data-col': 'changed', class: 'hint', title: p.updated_by_email ? 'Changed by ' + p.updated_by_email : null }, fmtDay(p.updated_at)));
     const table = (id, items) => h('div', { class: 'tablewrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Page', 'Key', 'Free plan', 'Premium plan', 'Everyone', 'Left navigation', 'Per-user exceptions', 'Last changed', 'Actions'].map((x) => h('th', {}, x)))),
+      h('thead', {}, h('tr', {}, ['Page', 'Free', 'Premium', 'Left menu', 'Global Switch', 'Changed'].map((x) => h('th', {}, x)))),
       h('tbody', { id }, items.map(pageRow))));
-    const groups = ADDON.groupPages(list);                   // v0.9.9.10 (0012): 'Pages' and 'Add-on features'; 'settings' is never shown
+    const groups = PAGES.groupPages(list);                   // 'settings' and leftover add-on rows are never shown; order = server order (sort_order)
     main.replaceChildren(
-      h('div', { class: 'toolbar' }, h('h2', {}, 'Pages')),
-      h('p', { class: 'hint' }, 'Choose which plan gets each page: the Free and Premium switches are independent (for example Tracker: Free off, Premium on). The “Everyone” switch is a master switch: when it is OFF the page is gone for ALL accounts, even ones you forced it on for. While it is ON, you can give or take a page for ONE account whatever its plan (Users → Pages): that exception beats the Free/Premium switches. Home and Settings can never be switched off (protected). Users see the change within a few minutes (next heartbeat), or right away on their next generation attempt.'),
-      shortcutsCard(list),
-      registerPageCard(list, placement),
-      h('h3', { id: 'grp-pages' }, 'Pages'), table('page-rows', groups.pages),
-      h('h3', { id: 'grp-addons', style: 'margin-top:22px' }, 'Add-on features'),
-      h('p', { class: 'hint' }, 'These control who can download and use each add-on. Free users still see locked add-ons in the app, with Download disabled.'),
-      table('addon-rows', groups.addons),
-      h('h3', { id: 'grp-audit', style: 'margin-top:22px' }, 'Recent changes'),
-      h('p', { class: 'hint' }, 'The last page and add-on-version changes: who, what, when.'),
-      h('div', { id: 'control-audit' }, h('p', { class: 'hint' }, 'Loading…')));
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'Pages'),
+        h('p', { class: 'hint page-sub' }, 'Global Switch turns a page off for everyone. Per-user exceptions are in Users → Manage → Pages.'))),
+      h('section', { class: 'card flush', id: 'grp-pages' }, h('h3', {}, 'Pages'), table('page-rows', groups.pages)),
+      h('section', { class: 'card', id: 'grp-audit' },
+        h('div', { class: 'card-head' }, h('h3', {}, 'Recent changes'),
+          h('button', { class: 'btn small ghost', type: 'button', id: 'btn-audit-toggle', 'aria-expanded': 'false', 'aria-controls': 'control-audit', onclick: (ev) => {
+            const b = ev.currentTarget, el = main.querySelector('#control-audit'); el.hidden = !el.hidden; b.textContent = el.hidden ? 'Show' : 'Hide'; b.setAttribute('aria-expanded', String(!el.hidden)); } }, 'Show')),
+        h('div', { id: 'control-audit', hidden: true }, h('p', { class: 'hint' }, 'Loading…'))));
     loadAudit(main.querySelector('#control-audit'));         // this navigation's own box (a global lookup could hit a newer Pages screen)
-  }
-  // Step 4.B: create the page switch for an add-on page (no developer migration). The page starts OFF for everyone; publishing the add-on
-  // package (Add-ons) and turning the page on are separate, explicit steps. Core page keys are refused here and again by the server.
-  function registerPageCard(list, placement) {
-    const existing = (Array.isArray(list) ? list : []).map((p) => p && p.page_key).filter(Boolean);
-    const key = h('input', { id: 'reg-key', type: 'text', maxlength: '32', placeholder: 'page_key (a-z, 0-9, _)', 'aria-label': 'Page key', autocomplete: 'off', spellcheck: 'false' });
-    const label = h('input', { id: 'reg-label', type: 'text', maxlength: '40', placeholder: 'Label shown in the Admin', 'aria-label': 'Page label', autocomplete: 'off' });
-    const msg = h('p', { class: 'hint', id: 'reg-msg', 'aria-live': 'polite' }, '');
-    const btn = h('button', { class: 'btn primary', type: 'button', 'data-act': 'register-page', onclick: async () => {
-      const problems = ADDON.registerPageProblems(key.value, label.value, existing);
-      if (problems.length) { msg.textContent = problems.join(' '); return; }
-      const call = ADDON.registerPageCall(key.value, label.value);
-      btn.disabled = true; msg.textContent = 'Registering…';
-      try {
-        const data = await rpc(call.fn, call.args);
-        if (!ADDON.registerConfirmed(data, key.value)) throw new Error('The server did not confirm the registration.');
-        toast(`Page ${key.value} registered (off until you turn it on)`); go('pages'); return;
-      } catch (e) {
-        msg.textContent = ADDON.isMissingRpcError(e.message, 'admin_register_page') ? 'Migration 0016 is not applied on this server, so pages cannot be registered. Apply 0016_page_registry_and_nav.sql first.' : 'Not registered: ' + e.message;
-        btn.disabled = false;
-      }
-    } }, 'Register page');
-    return h('div', { class: 'card', id: 'register-page-card', style: 'margin:14px 0' },
-      h('h3', {}, 'Register an add-on page'),
-      h('p', { class: 'hint' }, 'Creates the page switch an add-on needs before its package can be published (Add-ons → feature key). The page starts OFF for everyone. Built-in page keys are refused. Where it appears (Dashboard shortcuts, left navigation) is configured separately.'),
-      placement === null ? h('p', { class: 'hint', 'data-state': 'missing' }, 'Migration 0016 does not seem to be applied on this server yet.') : null,
-      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, key, label, btn), msg);
   }
   async function loadAudit(box) {
     if (!box) return;
     try {
       const rowsA = await rpc('admin_list_control_audit', { p_limit: 30 });
-      box.replaceChildren(rowsA.length ? h('ul', { class: 'checks' }, rowsA.map((a) => h('li', {}, h('span', { class: 'hint' }, fmtShort(a.at) + ' '), ADDON.auditLine(a)))) : h('p', { class: 'hint' }, 'No changes recorded yet.'));
+      box.replaceChildren(rowsA.length ? h('ul', { class: 'checks' }, rowsA.map((a) => h('li', {}, h('span', { class: 'hint' }, fmtShort(a.at) + ' '), PAGES.auditLine(a)))) : h('p', { class: 'hint' }, 'No changes recorded yet.'));
     } catch (e) { box.replaceChildren(h('p', { class: 'hint' }, 'Could not load recent changes (apply migration 0013).')); }
   }
-  async function userPagesModal(u) {
+  async function userPagesPanel(u) {   // the Pages tab of the Manage drawer: the only place for per-user exceptions (D16)
     const body = h('div', { id: 'user-pages' });
     const rowFor = (p) => {
-      const prot = p.locked || p.protected || ADDON.isProtectedPage(p.page_key);
-      const sel = h('select', { 'data-page': p.page_key, disabled: prot },
+      const prot = isProt(p), off = isGlobalOff(p);
+      const sel = h('select', { 'data-page': p.page_key, disabled: prot || off },
         [['', 'Follow plan'], ['on', 'Force on'], ['off', 'Force off']].map(([v, l]) => h('option', { value: v }, l)));
       sel.value = p.override === true ? 'on' : p.override === false ? 'off' : '';
       sel.addEventListener('change', async () => {
@@ -722,815 +667,22 @@
           render(await act(() => rpc('admin_set_user_page', { p_user: u.id, p_key: p.page_key, p_enabled: sel.value === '' ? null : sel.value === 'on' }), `${p.label} updated`));
         } catch (e) { /* act() already toasted */ }
       });
-      return h('tr', { 'data-page': p.page_key }, h('td', {}, p.label),
-        h('td', {}, prot ? 'Always on (protected)' : p.global_enabled === false ? 'Off for everyone' : (p.plan_enabled === undefined ? (p.global_enabled ? 'On' : 'Off') : (p.plan_enabled ? 'On' : 'Off') + ' (' + p.plan + ')')),
-        h('td', {}, prot ? '—' : sel, !prot && p.global_enabled === false ? h('div', { class: 'hint', 'data-hint': 'global-off' }, 'Off for everyone: this setting has no effect until the page is turned back on.') : null),
-        h('td', {}, h('span', { class: 'badge' + (p.effective ? '' : ' suspended') }, p.effective ? 'Enabled' : 'Disabled')));
+      return h('tr', { 'data-page': p.page_key, class: off ? 'row-off' : null }, h('td', {}, p.label),
+        h('td', {}, prot ? 'Always on (protected)' : off ? 'Off for everyone' : (p.plan_enabled === undefined ? (p.global_enabled ? 'On' : 'Off') : (p.plan_enabled ? 'On' : 'Off') + ' (' + p.plan + ')')),
+        h('td', {}, prot ? '—' : sel, off ? h('div', { class: 'hint', 'data-hint': 'global-off' }, 'Off globally: this setting is ignored') : null),
+        h('td', {}, h('span', { class: 'badge' + (p.effective ? ' ok' : ' suspended') }, p.effective ? 'Enabled' : 'Disabled')));
     };
     const tbl = (items) => h('div', { class: 'tablewrap' }, h('table', { style: 'min-width:0' },
       h('thead', {}, h('tr', {}, ['Page', 'Their plan gives', 'This user', 'Result'].map((x) => h('th', {}, x)))), h('tbody', {}, items.map(rowFor))));
-    const render = (list) => { const g = ADDON.groupPages(list); body.replaceChildren(
-      h('p', { class: 'hint' }, 'Force a page on or off for just this account, whatever its plan. “Follow plan” removes the exception and the page follows the Free/Premium switches again. A page that is OFF for everyone stays off whatever is set here.'),
-      h('h3', {}, 'Pages'), tbl(g.pages),
-      g.addons.length ? h('div', {}, h('h3', { style: 'margin-top:16px' }, 'Add-on features'),
-        h('p', { class: 'hint' }, 'Who can download and use each add-on. Free users still see locked add-ons in the app.'), tbl(g.addons)) : null); };
+    const render = (list) => { const g = PAGES.groupPages(list); body.replaceChildren(
+      h('h4', { class: 'sub-h' }, 'Exceptions for this user'),
+      h('p', { class: 'hint' }, 'Force a page on or off for just this account, whatever its plan. “Follow plan” removes the exception. A page that is off for everyone (Global Switch) stays off whatever is set here.'),
+      tbl(g.pages)); };
     render(await act(() => rpc('admin_get_user_pages', { p_user: u.id })));
-    modal(`Pages — ${u.email}`, body, [
-      { label: 'Reset all to global', run: async () => { render(await act(() => rpc('admin_reset_user_pages', { p_user: u.id }), 'Reset to global')); return true; } },
-      { label: 'Close', run: (c) => c() }]);
-  }
-
-  // ----------------------------------------------------------------- add-ons
-  // v0.9.9.10 (0012): signed add-on packages (.mzaddon) live in the PRIVATE Storage bucket 'addons'. Publishing = (1) check the package against its
-  // release.json sidecar in the browser, (2) upload with the admin's OWN session (Storage policy: admins only), (3) admin_publish_addon.
-  // Who may download is NOT decided here: it is the add-on's feature switch under Pages -> Add-on features. A published release is immutable; to
-  // change a package publish a new version (higher seq). The app still verifies the signed manifest + SHA-256, so Storage is only transport.
-  async function pageAddons(main) {
-    const [releases, pageList, selections, managed, upcoming] = await Promise.all([rpc('admin_list_addon_releases'), rpc('admin_list_pages'),
-      rpc('admin_get_addon_selection').catch(() => []),                    // [] on a server without migration 0013
-      rpc('admin_list_addons').then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message })),   // Step 2.1 (0014): never breaks the tab
-      rpc('admin_list_upcoming_features').then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message }))]);   // v1.0.0 (0024): same rule
-    const known = { featureKeys: new Set(pageList.map((p) => p.page_key)) };
-    const rows = h('tbody', { id: 'addon-release-rows' }, releases.map((r) => h('tr', { 'data-addon': r.addon_id, 'data-version': r.version, 'data-yanked': r.yanked ? '1' : '0' },
-      h('td', {}, h('b', {}, r.title || r.addon_id), h('div', {}, h('code', {}, r.addon_id))),
-      h('td', {}, r.version, r.channel !== 'stable' ? h('span', { class: 'badge', style: 'margin-left:6px' }, r.channel) : null),
-      h('td', {}, String(r.seq)), h('td', {}, ADDON.fmtBytes(r.size)),
-      h('td', {}, h('code', { title: r.sha256 || '' }, ADDON.shortHash(r.sha256))),
-      h('td', {}, fmtShort(r.published_at)), h('td', {}, h('code', {}, r.feature_key)),
-      h('td', {}, r.yanked ? h('span', { class: 'badge suspended' }, 'Yanked') : r.is_active ? h('span', { class: 'badge ok', 'data-active': '1' }, 'Active') : h('span', { class: 'badge' }, 'Published')),
-      h('td', { class: 'actions' }, r.is_active ? null : (() => {
-        const why = ADDON.activateBlock(r), sel = ADDON.selectionFor(selections, r.addon_id);
-        return h('button', { class: 'btn small primary', 'data-act': 'activate', disabled: !!why, title: why || 'Offer this version to users', onclick: () => confirmBox(`Make ${r.addon_id} ${r.version} the active version?`,
-          'Apps move to this version (older ones too) the next time they check in, about every 5 minutes, and it starts after their next restart. If a version fails to start, the app keeps its last known good one.', 'Make active',
-          async () => { await act(() => rpc('admin_set_addon_active', { p_addon: r.addon_id, p_version: r.version, p_expected_revision: sel ? sel.revision : null }), `${r.addon_id} ${r.version} is now active`); go('addons'); }) }, 'Make active');
-      })(), r.yanked
-        ? h('button', { class: 'btn small', 'data-act': 'restore', onclick: async () => { await act(() => { const c = ADDON.selectionCall.yank(r.addon_id, r.version, false, (ADDON.selectionFor(selections, r.addon_id) || {}).revision); return rpc(c.fn, c.params); }, `${r.addon_id} ${r.version} restored`); go('addons'); } }, 'Restore')
-        : h('button', { class: 'btn small danger', 'data-act': 'yank', onclick: () => confirmBox(`Yank ${r.addon_id} ${r.version}?`,
-            'Users can no longer download this release. If it is the ACTIVE version, users are offered nothing until you choose another one (nothing is chosen for you), and apps running it stop it and use their last known good version. The file is kept; Restore never makes it active.', 'Yank',
-            async () => { await act(() => { const c = ADDON.selectionCall.yank(r.addon_id, r.version, true, (ADDON.selectionFor(selections, r.addon_id) || {}).revision); return rpc(c.fn, c.params); }, `${r.addon_id} ${r.version} yanked`); go('addons'); }) }, 'Yank')))));
-
-    // ---- per add-on: which version is active + Automatic / Restore previous
-    function selectionPanels() {
-      const ids = [...new Set(releases.map((r) => r.addon_id))];
-      if (!ids.length || !selections.length) return null;
-      return ids.map((id) => {
-        const sel = ADDON.selectionFor(selections, id), d = ADDON.describeSelection(sel), rev = sel ? sel.revision : null;
-        const title = (releases.find((r) => r.addon_id === id) || {}).title || id;
-        const call = (fn, params, msg) => async () => { await act(() => rpc(fn, params), msg); go('addons'); };
-        return h('div', { class: 'card', 'data-addon-sel': id, style: 'margin-bottom:10px' },
-          h('p', { style: 'margin:0 0 4px' }, h('b', {}, title), ' ', h('code', {}, id), ' — ', h('span', { class: 'badge' + (d.warn ? ' suspended' : ' ok'), 'data-kind': d.kind }, d.label)),
-          d.warn ? h('p', { class: 'warn', style: 'margin:0 0 6px' }, d.warn) : null,
-          sel && sel.updated_at ? h('p', { class: 'hint', style: 'margin:0 0 6px' }, `Last changed ${fmtShort(sel.updated_at)}${sel.updated_by_email ? ' by ' + sel.updated_by_email : ''}`) : null,
-          h('div', { class: 'row' },
-            sel && sel.mode !== 'auto' ? h('button', { class: 'btn small', 'data-act': 'auto', title: 'Offer the newest eligible release automatically', onclick: () => confirmBox(`Switch ${id} to Automatic?`, 'Users are offered the newest eligible release, including future ones, as soon as you publish them.', 'Automatic', call('admin_clear_addon_active', { p_addon: id, p_expected_revision: rev }, `${id}: automatic`)) }, 'Automatic (newest)') : null,
-            sel && sel.previous_version ? h('button', { class: 'btn small', 'data-act': 'restore-previous', disabled: !!sel.previous_block_reason, title: sel.previous_block_reason || `Go back to v${sel.previous_version}`,
-              onclick: call('admin_restore_previous_addon_active', { p_addon: id, p_expected_revision: rev }, `${id}: restored previous selection`) }, `Restore previous selection (v${sel.previous_version})`) : null));
-      });
-    }
-
-    // ---- Step 2.1: Add-on manager list (real admin_list_addons() data). Step 2.2 adds create / edit of name + description (admin_upsert_addon).
-    function managerPanel() {
-      const box = h('div', { class: 'card', id: 'addon-manager', style: 'margin-bottom:20px' }, h('h3', {}, 'Add-on manager'));
-      if (!managed.ok) {
-        const missing = ADDON.isMissingRpcError(managed.error, 'admin_list_addons');
-        box.append(h('p', { class: 'warn', id: 'addon-manager-error', 'data-missing': missing ? '1' : '0' }, missing
-          ? 'The add-on list is not available on this server: database migration 0014 has not been applied yet. The release table below works as before.'
-          : 'Could not load the add-on list: ' + managed.error));
-        return box;
-      }
-      const list = ADDON.describeManagedAddons(managed.data), sum = ADDON.summarizeManagedAddons(list);
-
-      // ---- Step 2.2: create / edit name + description through the REAL admin_upsert_addon(p_addon, p_name, p_description).
-      // The RPC is an upsert: it would silently overwrite an existing id. So the id is checked against the list here, AND against a fresh
-      // admin_list_addons() read right before saving (the list on screen may be stale). Only name + description are written; no release,
-      // selection, Storage object, signing key or forced-update setting is touched.
-      function addonForm(mode, a) {
-        const creating = mode === 'create';
-        const idIn = h('input', { type: 'text', id: 'addon-form-id', autocomplete: 'off', spellcheck: 'false', placeholder: 'e.g. sample_addon', value: creating ? '' : a.id, readonly: !creating });
-        const nameIn = h('input', { type: 'text', id: 'addon-form-name', autocomplete: 'off', value: creating ? '' : a.name });
-        const descIn = h('textarea', { id: 'addon-form-description' }, creating ? '' : a.description);
-        const err = (k) => h('div', { class: 'warn', 'data-err': k, style: 'display:none;margin-top:4px' });
-        const errEls = { id: err('id'), name: err('name'), description: err('description'), form: h('p', { class: 'warn', id: 'addon-form-error', 'data-err': 'form', style: 'display:none' }) };
-        const show = (errors) => { for (const k of Object.keys(errEls)) { const m = errors && errors[k]; errEls[k].textContent = m || ''; errEls[k].style.display = m ? '' : 'none'; } };
-        const body = h('div', { id: 'addon-form' },
-          creating ? null : h('p', { class: 'hint' }, a.registered ? 'The id cannot be changed.' : 'This add-on has releases but no name/description record yet. Saving creates that record.'),
-          h('div', { class: 'field' }, h('label', { for: 'addon-form-id' }, 'Add-on id'), idIn, errEls.id,
-            creating ? h('div', { class: 'hint' }, 'Lowercase letters a-z, digits 0-9 and underscore, 1 to 32 characters. Cannot be changed later. Use the same id as the add-on package.') : null),
-          h('div', { class: 'field' }, h('label', { for: 'addon-form-name' }, 'Name (required, up to 80 characters)'), nameIn, errEls.name),
-          h('div', { class: 'field' }, h('label', { for: 'addon-form-description' }, 'Description (optional, up to 400 characters)'), descIn, errEls.description),
-          errEls.form,
-          h('p', { class: 'hint' }, 'Saving writes only the name and description. It does not publish, activate or change any release, and it does not add the add-on to the MetaZone app (the app only offers add-ons it already knows by id).'));
-        const fail = (msg) => { show({ form: msg }); toast(msg, true); return true; };     // true = keep the window open
-        const save = async (close) => {
-          show(null);
-          const draft = { id: idIn.value, name: nameIn.value, description: descIn.value };
-          let chk = ADDON.checkAddonDraft(draft, mode, list);
-          if (!chk.ok) { show(chk.errors); return true; }
-          let fresh;
-          try { fresh = ADDON.describeManagedAddons(await rpc('admin_list_addons')); }               // never overwrite blindly: re-read the real list first
-          catch (e) { return fail('Could not check the current add-on list, nothing was saved: ' + e.message); }
-          chk = ADDON.checkAddonDraft(draft, mode, fresh);
-          if (!chk.ok) { show(chk.errors); return true; }
-          let saved;
-          try { saved = await rpc('admin_upsert_addon', chk.params); }
-          catch (e) { return fail(ADDON.isMissingRpcError(e.message, 'admin_upsert_addon') ? 'Not saved: database migration 0014 has not been applied on this server yet.' : 'Not saved: ' + e.message); }
-          if (!ADDON.savedRowMatches(saved, chk.params.p_addon)) return fail('The server did not confirm the save. Close this window, refresh the list and check before trying again.');
-          close();
-          toast(`Add-on “${chk.params.p_name}” (${chk.params.p_addon}) ${creating ? 'created' : (a.registered ? 'updated' : 'registered')}`);
-          go('addons');                                                                                 // reload the list from the server
-          return false;
-        };
-        modal(creating ? 'New add-on' : `Edit add-on: ${a.id}`, body, [{ label: 'Cancel', run: (c) => c() }, { label: creating ? 'Create add-on' : 'Save changes', cls: 'primary', run: save }]);
-      }
-
-      const body = list.map((a) => h('tr', { 'data-addon': a.id },
-        h('td', {}, h('b', {}, a.name), h('div', {}, h('code', {}, a.id)), a.description ? h('div', { class: 'hint' }, a.description) : null),
-        h('td', {}, a.featureKey ? h('code', {}, a.featureKey) : '—'),
-        h('td', {}, `${a.releases.total} release${a.releases.total === 1 ? '' : 's'}`,
-          a.releases.yanked ? h('div', { class: 'hint' }, `${a.releases.yanked} yanked`) : null,
-          a.releases.deleted ? h('div', { class: 'hint' }, `${a.releases.deleted} deleted`) : null),
-        h('td', {}, a.latestVersion || '—'),
-        h('td', {}, h('span', { class: 'badge' + (a.offered.version ? ' ok' : ''), 'data-kind': a.offered.kind }, a.offered.label), a.offered.warn ? h('div', { class: 'hint' }, a.offered.warn) : null),
-        h('td', {}, a.registered ? h('span', { class: 'badge ok' }, 'Registered') : h('span', { class: 'badge', title: 'Releases exist but there is no name/description record for this add-on yet' }, 'Not registered')),
-        h('td', {}, fmtShort(a.updatedAt)),
-        h('td', { class: 'actions' },
-          a.releases.total > 0 ? h('button', { class: 'btn small', type: 'button', 'data-act': 'show-versions', title: 'Show the version history of this add-on', onclick: () => showHistory(a.id) }, 'Versions') : null,
-          h('button', { class: 'btn small', type: 'button', 'data-act': 'edit-addon', title: a.registered ? 'Edit the name and description' : 'Add a name and description record for this add-on', onclick: () => addonForm('edit', a) }, a.registered ? 'Edit' : 'Register'),
-          (() => { const why = ADDON.deleteAddonBlock(a.offered.version);       // Step 2.7: the server refuses an offered add-on; the button says why
-            return h('button', { class: 'btn small danger', type: 'button', 'data-act': 'delete-addon', disabled: !!why, title: why || 'Permanently delete this add-on, all its versions and their package files', onclick: () => deleteAddonDialog(a) }, 'Delete'); })())));
-      box.replaceChildren(h('div', { class: 'toolbar', style: 'margin-bottom:8px' }, h('h3', { style: 'margin:0 auto 0 0' }, 'Add-on manager'),
-        h('button', { class: 'btn small primary', type: 'button', id: 'btn-addon-new', onclick: () => addonForm('create') }, 'New add-on')));
-      box.append(
-        h('p', { class: 'hint', id: 'addon-manager-summary' }, `${sum.total} add-on${sum.total === 1 ? '' : 's'} · ${sum.offered} offered to users · ${sum.notOffered} not offered.`),
-        h('div', { class: 'tablewrap' }, h('table', { id: 'addon-manager-table' }, h('thead', {}, h('tr', {}, ['Add-on', 'Feature key', 'Releases', 'Latest', 'Offered to users', 'Registry', 'Updated', ''].map((x) => h('th', {}, x)))),
-          h('tbody', { id: 'addon-manager-rows' }, list.length ? body : h('tr', {}, h('td', { colspan: '8' }, 'No add-ons yet.'))))),
-        h('p', { class: 'hint' }, 'The MetaZone app only offers add-ons it already knows by id; a record here does not add a new add-on to the app.'));
-      return box;
-    }
-
-    // ---- Step 2.3: version history of one add-on + release selection, on the EXISTING functions only.
-    // History = admin_list_addon_releases(); selection = admin_get_addon_selection() (its `revision` is sent as p_expected_revision, so the
-    // server refuses a change made on stale data: "stale: ..."). Deactivate = admin_withdraw_addon (0014, same revision check).
-    // Step 8: Yank / Restore send the same p_expected_revision (admin_yank_addon, 0017) when a selection exists. Authorization stays on the server
-    // (_require_admin in every function); nothing here decides who may do what. No package download / replacement / deletion in this step.
-    const managedList = managed.ok ? ADDON.describeManagedAddons(managed.data) : [];
-    function historyPanel() {
-      const box = h('div', { class: 'card', id: 'addon-history', style: 'margin-bottom:20px' });
-      const ids = [...new Set(releases.map((r) => r.addon_id))].sort();
-      if (!ids.length) { box.append(h('h3', {}, 'Version history'), h('p', { class: 'hint', id: 'addon-history-empty' }, 'No releases published yet.')); return box; }
-      if (!ids.includes(historyAddon)) historyAddon = ids[0];
-      const nameOf = (id) => { const m = managedList.find((a) => a.id === id); return m ? m.name : ((releases.find((r) => r.addon_id === id) || {}).title || id); };
-      const pick = h('select', { id: 'addon-history-select', 'aria-label': 'Add-on' }, ids.map((id) => h('option', { value: id }, `${nameOf(id)} (${id})`)));
-      pick.value = historyAddon;
-      const body = h('div', { id: 'addon-history-body' });
-      const draw = () => { pick.value = historyAddon; body.replaceChildren(historyBody(historyAddon)); };
-      pick.addEventListener('change', () => { historyAddon = pick.value; draw(); });
-      box.append(h('div', { class: 'toolbar', style: 'margin-bottom:8px' }, h('h3', { style: 'margin:0 auto 0 0' }, 'Version history'), pick), body);
-      box.redraw = draw; draw();
-      return box;
-    }
-    function showHistory(id) { historyAddon = id; const b = document.getElementById('addon-history'); if (b && b.redraw) { b.redraw(); b.scrollIntoView({ block: 'start' }); } }
-
-    function historyBody(id) {
-      const v = ADDON.describeVersionHistory(id, releases, selections, managedList.find((a) => a.id === id) || null), st = v.state, rev = st.revision;
-      const missing0014 = !managed.ok && ADDON.isMissingRpcError(managed.error, 'admin_list_addons');
-      // Run one of the existing functions. A server refusal is shown as it is; a "stale" refusal also reloads the tab so the admin sees
-      // what the other admin did. A function that does not exist on this server (migration not applied) gets a plain explanation.
-      const exec = async (c, okMsg) => {
-        try {
-          await act(async () => {                                          // act() shows the message, so the explanation has to be created inside it
-            try { return await rpc(c.fn, c.params); }
-            catch (e) { if (ADDON.isMissingRpcError(e.message, c.fn)) throw new Error(`${c.fn} is not available on this server: the database migration that adds it has not been applied yet.`); throw e; }
-          }, okMsg);
-        } catch (e) { if (ADDON.isStaleError(e.message)) go('addons'); throw e; }
-        go('addons');
-      };
-      const doRun = (c, okMsg) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await exec(c, okMsg); } catch (e) { if (b.isConnected) b.disabled = false; } };
-      const ask = (title, text, label, c, okMsg) => confirmBox(title, text, label, async () => { try { await exec(c, okMsg); } catch (e) { if (ADDON.isStaleError(e.message)) return; throw e; } });
-      const badge = (b) => h('span', { class: 'badge' + (b.kind === 'ok' ? ' ok' : b.kind === 'warn' ? ' suspended' : ''), title: b.title || null, 'data-state': b.label }, b.label);
-      const stateBad = st.warn || st.kind === 'unknown' ? 'suspended' : 'ok';
-
-      const rows = v.rows.map((r) => h('tr', { 'data-version': r.version, 'data-yanked': r.yanked ? '1' : '0', 'data-offered': r.offered ? '1' : '0', 'data-chosen': r.chosen ? '1' : '0' },
-        h('td', {}, h('div', { style: 'min-width:0;overflow-wrap:anywhere' },                      // ONE child, so the phone card layout (flex) keeps it together
-          h('b', {}, r.version), r.channel !== 'stable' ? h('span', { class: 'badge', style: 'margin-left:6px' }, r.channel) : null,
-          r.title && r.title !== v.name ? h('div', { class: 'hint' }, r.title) : null,
-          r.summary ? h('div', { class: 'hint' }, r.summary) : null,
-          r.note ? h('div', { class: 'hint', 'data-role': 'block-reason' }, r.note) : null,
-          r.notes.length ? h('details', {}, h('summary', { class: 'hint' }, 'Release notes'), r.notes.map(([t, lines]) => h('div', {}, h('b', { class: 'hint' }, t), h('ul', {}, lines.map((x) => h('li', {}, x)))))) : null)),
-        h('td', {}, h('span', { class: 'badges', style: 'flex-wrap:wrap' }, r.badges.map(badge))),
-        h('td', {}, String(r.seq)), h('td', {}, ADDON.fmtBytes(r.size)),
-        h('td', {}, h('code', { title: r.sha256 || '' }, ADDON.shortHash(r.sha256))),
-        h('td', {}, fmtShort(r.publishedAt)),
-        h('td', {}, r.minCore || r.maxCore ? `${r.minCore || 'any'} to ${r.maxCore || 'any'}` : 'any'),
-        h('td', { class: 'actions' },
-          r.activate.show ? h('button', { class: 'btn small primary', type: 'button', 'data-act': 'hist-activate', disabled: !!r.activate.block, title: r.activate.block || 'Offer this version to users',
-            onclick: () => ask(`Make ${id} ${r.version} the active version?`,
-              'Apps move to this version (older ones too) the next time they check in, about every 5 minutes, and it starts after their next restart. If a version fails to start, the app keeps its last known good one.', 'Make active',
-              ADDON.selectionCall.activate(id, r.version, rev), `${id} ${r.version} is now active`) }, 'Make active') : null,
-          r.canRestore ? h('button', { class: 'btn small', type: 'button', 'data-act': 'hist-restore', title: 'Make it downloadable again (it does not become active)', onclick: doRun(ADDON.selectionCall.yank(id, r.version, false, rev), `${id} ${r.version} restored`) }, 'Restore')
-            : h('button', { class: 'btn small danger', type: 'button', 'data-act': 'hist-yank', onclick: () => ask(`Yank ${id} ${r.version}?`,
-              'Users can no longer download this release. If it is the ACTIVE version, users are offered nothing until you choose another one (nothing is chosen for you), and apps running it stop it and use their last known good version. The file is kept; Restore never makes it active.', 'Yank',
-              ADDON.selectionCall.yank(id, r.version, true, rev), `${id} ${r.version} yanked`) }, 'Yank'),
-          // Step 2.4: package download (short-lived signed URL, admin session) and replacement (never the active / offered version)
-          h('button', { class: 'btn small', type: 'button', 'data-act': 'hist-download', disabled: !r.storagePath, title: r.storagePath ? 'Download the package file (admin-only link, valid for 60 seconds)' : 'This release has no package path',
-            onclick: (ev) => downloadPackage(id, r, ev.currentTarget) }, 'Download'),
-          h('button', { class: 'btn small', type: 'button', 'data-act': 'hist-replace', disabled: !!(missing0014 || r.replace.block),
-            title: missing0014 ? 'Needs database migration 0014, which has not been applied on this server yet.' : (r.replace.block || 'Replace the package file of this version (not offered to users right now)'),
-            onclick: () => replaceDialog(id, r) }, 'Replace package'),
-          // Step 2.5: delete this version (never the ACTIVE / offered one: the server refuses it, and the button says why)
-          h('button', { class: 'btn small danger', type: 'button', 'data-act': 'hist-delete', disabled: !!(missing0014 || r.del.block),
-            title: missing0014 ? 'Needs database migration 0014, which has not been applied on this server yet.' : (r.del.block || 'Permanently delete this version and its package file'),
-            onclick: () => deleteReleaseDialog(id, r, rev) }, 'Delete'))));
-
-      const c = v.controls;
-      const controls = h('div', { class: 'row', id: 'addon-history-controls' },
-        c.auto.show ? h('button', { class: 'btn small', type: 'button', 'data-act': 'hist-auto', disabled: !!c.auto.block, title: c.auto.block || 'Offer the newest eligible release automatically',
-          onclick: () => ask(`Switch ${id} to Automatic?`, 'Users are offered the newest eligible release, including future ones, as soon as you publish them.', 'Automatic',
-            ADDON.selectionCall.auto(id, rev), `${id}: automatic`) }, 'Automatic (newest)') : null,
-        c.restorePrevious.show ? h('button', { class: 'btn small', type: 'button', 'data-act': 'hist-restore-previous', disabled: !!c.restorePrevious.block, title: c.restorePrevious.block || `Go back to v${c.restorePrevious.version}`,
-          onclick: doRun(ADDON.selectionCall.restorePrevious(id, rev), `${id}: restored previous selection`) }, `Restore previous selection (v${c.restorePrevious.version})`) : null,
-        c.withdraw.show ? h('button', { class: 'btn small danger', type: 'button', 'data-act': 'hist-withdraw', disabled: !!c.withdraw.block || missing0014,
-          title: missing0014 ? 'Needs database migration 0014, which has not been applied on this server yet.' : (c.withdraw.block || 'Offer nothing for this add-on'),
-          onclick: () => ask(`Deactivate ${id}?`,
-            'Users are offered nothing for this add-on: no Install or Update button. No release is yanked or deleted. Copies already installed on PCs are not removed or stopped by this (only Yank stops a version). Offer a version again with Restore previous selection, Make active or Automatic.', 'Deactivate',
-            ADDON.selectionCall.withdraw(id, rev), `${id} deactivated`) }, 'Deactivate') : null);
-
-      return h('div', { 'data-history-for': id },
-        h('p', { style: 'margin:0 0 4px' }, h('b', {}, v.name), ' ', h('code', {}, id), ' — ',
-          h('span', { class: 'badge ' + stateBad, id: 'addon-history-state', 'data-kind': st.kind }, st.label)),
-        h('p', { class: 'hint', id: 'addon-history-counts', style: 'margin:0 0 6px' },
-          `${v.counts.total} release${v.counts.total === 1 ? '' : 's'}` + (v.counts.yanked ? ` · ${v.counts.yanked} yanked` : '') + (v.counts.deleted ? ` · ${v.counts.deleted} deleted (no longer listed)` : '')
-          + (v.featureKey ? ` · feature ${v.featureKey}` : '') + (st.updatedAt ? ` · selection last changed ${fmtShort(st.updatedAt)}${st.updatedBy ? ' by ' + st.updatedBy : ''}` : '')),
-        st.warn ? h('p', { class: 'warn', id: 'addon-history-warn', style: 'margin:0 0 6px' }, st.warn) : null,
-        st.note ? h('p', { class: 'hint', style: 'margin:0 0 6px' }, st.note) : null,
-        controls,
-        h('div', { class: 'tablewrap' }, h('table', { id: 'addon-history-table' }, h('thead', {}, h('tr', {}, ['Version', 'State', 'Seq', 'Size', 'SHA-256', 'Published', 'App versions', ''].map((x) => h('th', {}, x)))),
-          h('tbody', { id: 'addon-history-rows' }, rows))),
-        h('p', { class: 'hint' }, 'Active = chosen by an admin. Offered = what users are offered right now (can be automatic). Yanked = users cannot download it and apps running it stop it. Withdrawn = the add-on is deactivated and nothing is offered.'));
-    }
-
-    // ---- Step 2.4: download one package (admin only). The Storage policy lets only admins read a yanked / not-offered object, and the link is a
-    // signed URL that expires after 60 seconds. Nothing is read into memory here; the browser saves the file.
-    async function downloadPackage(id, r, btn) {
-      btn.disabled = true;
-      try {
-        const name = ADDON.packageFileName(id, r.version);
-        const { data, error } = await sb.storage.from('addons').createSignedUrl(r.storagePath, 60, { download: name });
-        if (error || !data || !data.signedUrl) throw new Error((error && error.message) || 'the server returned no download link');
-        const u = new URL(data.signedUrl, cfg.supabaseUrl);
-        if (u.origin !== new URL(cfg.supabaseUrl).origin) throw new Error('the download link points to an unexpected address, so it was not opened');
-        const a = h('a', { href: u.href, download: name, rel: 'noopener', style: 'display:none' }); document.body.append(a); a.click(); a.remove();
-        toast(`Download of ${name} started (link valid for 60 seconds). Expected SHA-256 starts with ${ADDON.shortHash(r.sha256).replace('…', '')}.`);
-      } catch (e) { toast(`Could not download ${id} ${r.version}: ${e.message}`, true); }
-      finally { if (btn.isConnected) btn.disabled = false; }
-    }
-
-    // ---- Step 2.4: replace the package of ONE release that is neither active nor offered (0014 admin_replace_addon_release).
-    // Order is forced by the backend: (1) check state, (2) keep a copy of what Storage holds now, (3) upload over the same path (admin session;
-    // Storage policy admins only), (4) admin_replace_addon_release records size + SHA-256 (+ expected_sha256 = the hash the admin saw). The
-    // server re-checks "not active / not offered" only in step 4, so if the release became active in between, Storage and the database disagree:
-    // the dialog then offers to upload the saved copy again. Yanked stays yanked (the RPC does not touch it). SQL itself is NOT exercised here.
-    function replaceDialog(id, vr) {
-      const cur = releases.find((x) => x.addon_id === id && x.version === vr.version);
-      if (!cur) return toast('This release is no longer in the list. Refresh the page.', true);
-      const bucket = () => sb.storage.from('addons');
-      const pkgIn = h('input', { type: 'file', id: 'replace-pkg', accept: '.mzaddon,application/zip' });
-      const sideIn = h('input', { type: 'file', id: 'replace-sidecar', accept: '.json,application/json' });
-      const noBackup = h('input', { type: 'checkbox', id: 'replace-no-backup' });
-      const checks = h('div', { id: 'replace-checks' }, h('p', { class: 'hint' }, 'Choose the rebuilt, signed package (.mzaddon) and its release.json.'));
-      const status = h('div', { id: 'replace-status', 'aria-live': 'polite' });
-      const runBtn = h('button', { class: 'btn primary', id: 'btn-replace-run', type: 'button', disabled: true, onclick: () => runReplace() }, 'Replace package');
-      let ready = null, busy = false, inconsistent = false, finished = false, backup = null, ctx = null, token = 0, closeDlg = () => {};
-      const say = (kind, text, actions) => status.replaceChildren(text ? h('div', { class: kind === 'err' ? 'banner' : 'card', 'data-kind': kind, style: 'margin-top:12px' },
-        h('p', { class: kind === 'err' ? 'warn' : '', style: 'margin:0 0 8px' }, text), actions && actions.length ? h('div', { class: 'row' }, actions) : null) : []);
-      const lock = (on) => { pkgIn.disabled = sideIn.disabled = noBackup.disabled = on || inconsistent || finished; runBtn.disabled = on || inconsistent || finished || !ready; };
-      const btn = (label, cls, id, fn) => h('button', { class: 'btn small ' + cls, type: 'button', id, onclick: fn }, label);
-      const canLeave = () => !busy && !inconsistent;
-      const stop = (msg) => { busy = false; lock(false); say('err', msg); toast(msg, true); };     // nothing was changed
-
-      async function check() {
-        const my = ++token; ready = null; runBtn.disabled = true; say();
-        if (!pkgIn.files[0] || !sideIn.files[0]) { checks.replaceChildren(h('p', { class: 'hint' }, 'Choose the rebuilt, signed package (.mzaddon) and its release.json.')); return; }
-        const out = []; let res, buf = null, pkg = null;
-        try { res = ADDON.parseSidecar(await sideIn.files[0].text(), known); } catch (e) { res = { ok: false, errors: ['Could not read release.json: ' + e.message] }; }
-        if (my !== token) return;
-        if (!res.ok) res.errors.forEach((e) => out.push(line(false, e))); else out.push(line(true, 'release.json is valid'));
-        try {
-          buf = await pkgIn.files[0].arrayBuffer();
-          pkg = { name: pkgIn.files[0].name, size: buf.byteLength, head: new Uint8Array(buf.slice(0, 4)), sha256: await ADDON.sha256Hex(buf, window.crypto && window.crypto.subtle) };
-        } catch (e) { out.push(line(false, 'Could not read/hash the package: ' + e.message)); }
-        if (my !== token) return;
-        if (pkg) out.push(line(true, `New package: ${pkg.name}, ${ADDON.fmtBytes(pkg.size)} (${pkg.size} bytes), SHA-256 ${pkg.sha256}`));
-        let cr = { errors: [], warnings: [] };
-        if (res.ok && pkg) {
-          cr = ADDON.checkReplacement(cur, res.release, pkg);
-          if (!cr.errors.length) out.push(line(true, 'The package matches release.json (size and SHA-256) and describes this exact release'));
-          cr.errors.forEach((e) => out.push(line(false, e)));
-          cr.warnings.forEach((w) => out.push(h('li', {}, h('span', { class: 'badge' }, 'Note'), ' ', w)));
-        }
-        checks.replaceChildren(h('ul', { class: 'checks' }, out));
-        if (res.ok && pkg && !cr.errors.length) { ready = { sidecar: res.release, pkg, buf }; runBtn.disabled = false; }
-      }
-      pkgIn.addEventListener('change', check); sideIn.addEventListener('change', check);
-
-      const saveBackup = () => {
-        if (!backup) return;
-        const url = URL.createObjectURL(new Blob([backup.buf], { type: 'application/zip' }));
-        const a = h('a', { href: url, download: `${id}-${vr.version}.previous.mzaddon`, style: 'display:none' }); document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-      };
-      const leave = () => btn('Close without fixing', 'danger', 'btn-replace-leave', () => { inconsistent = false; toast(`${id} ${vr.version}: Storage and the database may disagree. Run Replace package again with the same two files to finish it.`, true); closeDlg(); });
-
-      async function restore() {
-        busy = true; lock(true); say('info', 'Uploading the saved previous package again…');
-        let err = null; try { err = (await bucket().upload(ctx.fr.storage_path, backup.buf, { contentType: 'application/zip', upsert: true })).error; } catch (e) { err = e; }
-        busy = false;
-        if (err) return fail('restore', `Could not put the previous package back: ${err.message || err}. Storage still holds the NEW package.`);
-        inconsistent = false; finished = true; lock(false); toast(`${id} ${vr.version}: previous package restored`);
-        say('ok', 'The previous package was uploaded to Storage again (Storage accepted the upload). The database record was never changed, so both describe the previous package again. Nothing was replaced. Close this window; you can start over with a fresh Replace.');
-      }
-      // recovery panel after a failure. kind: upload | stale | in_use | missing | storage | other | unconfirmed | restore
-      function fail(kind, msg) {
-        busy = false; lock(false); toast(msg, true);
-        const acts = [];
-        if (kind === 'upload') acts.push(btn('Retry upload', 'primary', 'btn-replace-retry', () => uploadStep()));
-        else if (kind === 'storage' || kind === 'other' || kind === 'unconfirmed') acts.push(btn('Retry database step', 'primary', 'btn-replace-retry', () => dbStep()));
-        else if (kind === 'stale') acts.push(btn('Reload data', '', 'btn-replace-reload', () => go('addons')));
-        if (backup && kind !== 'stale') acts.push(btn('Restore previous package', kind === 'in_use' || kind === 'missing' || kind === 'restore' ? 'primary' : '', 'btn-replace-restore', () => restore()));
-        if (backup) acts.push(btn('Save a copy of the previous package', '', 'btn-replace-save', saveBackup));
-        acts.push(leave());
-        say('err', msg + (kind === 'upload' ? ' The database was NOT changed.' : ''), acts);
-      }
-
-      async function uploadStep() {
-        busy = true; lock(true); inconsistent = true;                    // from here on Storage may differ from the database
-        say('info', `Step 3 of 4: uploading the new package (${ADDON.fmtBytes(ctx.pkg.size)}) to Storage…`);
-        let err = null; try { err = (await bucket().upload(ctx.fr.storage_path, ctx.buf, { contentType: 'application/zip', upsert: true })).error; } catch (e) { err = e; }
-        if (err) return fail('upload', `Upload failed: ${err.message || err}. The previous package should still be in Storage, but a failed upload cannot be guaranteed to have left it untouched.${backup ? ' “Restore previous package” uploads the saved copy again to be sure.' : ''}`);
-        return dbStep();
-      }
-      async function dbStep() {
-        busy = true; lock(true);
-        say('info', 'Step 4 of 4: saving the new size and SHA-256 in the database…');
-        const call = ADDON.replaceCall(ctx.fr, ctx.pkg); let data;
-        try { data = await rpc(call.fn, call.params); }
-        catch (e) {
-          const k = ADDON.classifyReplaceError(e.message, call.fn), head = 'The new package IS in Storage, but the database was NOT updated: ';
-          if (k === 'missing') return fail('missing', head + `${call.fn} is not available on this server (database migration 0014 has not been applied yet). Put the previous package back.`);
-          if (k === 'stale') return fail('stale', head + `${e.message} Someone else changed this release, so restoring automatically is not offered: reload and check the release first.`);
-          if (k === 'in_use') return fail('in_use', head + `${e.message} Users may now be offered a release whose file no longer matches its recorded SHA-256 and fail to install it: put the previous package back now.`);
-          return fail(k === 'storage' ? 'storage' : 'other', head + `${e.message}. You can retry the database step, or put the previous package back.`);
-        }
-        if (!ADDON.savedReplaceMatches(data, call)) return fail('unconfirmed', 'The new package IS in Storage, but the server did not confirm the new size and SHA-256 in the database. Retry the database step, or put the previous package back.');
-        busy = false; inconsistent = false; finished = true; lock(false);
-        const yankNote = data.yanked === ctx.fr.yanked ? (ctx.fr.yanked ? 'It is still yanked.' : 'It is not yanked.') : `WARNING: the yanked flag is now ${data.yanked}, it was ${ctx.fr.yanked}. Check it in the table.`;
-        toast(`${id} ${vr.version}: package replaced`);
-        say('ok', `Package replaced. ${id} ${vr.version} now has ${ADDON.fmtBytes(ctx.pkg.size)} (${ctx.pkg.size} bytes), SHA-256 ${ctx.pkg.sha256} (before: ${ctx.fr.sha256}). ${yankNote} The server wrote an audit entry. PCs that already installed this version keep the old files; apps still verify the signature and SHA-256 themselves.`);
-        go('addons');
-      }
-
-      async function runReplace() {
-        if (busy || !ready || finished || inconsistent) return;
-        busy = true; lock(true); backup = null; const { sidecar, pkg, buf } = ready;
-        say('info', 'Step 1 of 4: checking the release on the server…');
-        let fr, sel;
-        try {
-          const [rl, sl] = await Promise.all([rpc('admin_list_addon_releases'), rpc('admin_get_addon_selection')]);
-          fr = rl.find((x) => x.addon_id === id && x.version === vr.version); sel = ADDON.selectionFor(sl, id);
-        } catch (e) { return stop('Nothing was changed. Could not read the current state: ' + e.message); }
-        const why = ADDON.replaceEligibility(fr, sel); if (why) return stop('Nothing was changed. ' + why);
-        if (fr.sha256 !== cur.sha256) return stop('Nothing was changed. This release was changed by someone else since this window opened. Close it, refresh the page and start again.');
-        const cr = ADDON.checkReplacement(fr, sidecar, pkg); if (cr.errors.length) return stop('Nothing was changed. ' + cr.errors.join(' '));
-        say('info', 'Step 2 of 4: keeping a copy of the package that is stored now…');
-        let note = null;
-        try {
-          const { data, error } = await bucket().download(fr.storage_path);
-          if (error) throw new Error(error.message || String(error));
-          const b = await data.arrayBuffer(), sha = await ADDON.sha256Hex(b, window.crypto && window.crypto.subtle);
-          if (b.byteLength === fr.size && sha === fr.sha256) backup = { buf: b };
-          else note = `the stored file (${b.byteLength} bytes, SHA-256 ${sha.slice(0, 12)}…) does not match the database record (${fr.size} bytes, ${String(fr.sha256).slice(0, 12)}…)`;
-        } catch (e) { note = 'the stored package could not be read: ' + e.message; }
-        if (!backup && !noBackup.checked) return stop(`Nothing was changed. A restore copy of the current package could not be made (${note}). If you still want to replace it, tick “Replace even if no restore copy can be made” and try again.`);
-        ctx = { fr, pkg, buf };
-        return uploadStep();
-      }
-
-      const body = h('div', { id: 'replace-dialog' },
-        h('p', {}, `Replaces the package file of ${id} ${vr.version} in Storage and records its new size and SHA-256. ` + (cur.yanked ? 'This release is yanked and stays yanked.' : 'Its yanked status does not change.')
-          + ' It only works for a version that is neither the active nor the offered one (the server checks again).'),
-        h('p', { class: 'hint' }, `Now stored: ${ADDON.fmtBytes(cur.size)} (${cur.size} bytes), SHA-256 ${cur.sha256}. Path: ${cur.storage_path}`),
-        h('p', { class: 'hint' }, 'A PC that already installed this version keeps the old files; if that matters, publish a new version instead. The new file is uploaded BEFORE the database is updated; if this version became active in that moment, this window offers to put the saved previous package back.'),
-        h('div', { class: 'field' }, h('label', { for: 'replace-pkg' }, 'New signed package (.mzaddon, a ZIP)'), pkgIn),
-        h('div', { class: 'field' }, h('label', { for: 'replace-sidecar' }, 'Its release.json'), sideIn),
-        h('div', { class: 'field' }, h('label', {}, noBackup, ' Replace even if no restore copy of the current package can be made')),
-        checks, h('div', { class: 'row', style: 'margin-top:12px' }, runBtn), status);
-      closeDlg = modal(`Replace package: ${id} ${vr.version}`, body, [{ label: 'Close', run: (c) => { if (canLeave()) c(); else toast(busy ? 'Wait until the current step has finished.' : 'Storage and the database may disagree: use the buttons in the message, or “Close without fixing”.', true); return true; } }], canLeave);
-    }
-
-    // ---- Step 2.5: delete ONE release (admin_delete_addon_release) or a WHOLE add-on (admin_delete_addon), then clean up Storage.
-    // Order (forced by the backend, section F of 0014): (1) fresh re-check, nothing is written if it fails; (2) the database function, ONE
-    // transaction on the server (tombstone + delete + audit; yanked releases keep their revocation); only when the server CONFIRMS it, (3) the
-    // package file(s) it returned are removed from Storage with the admin's own session. The database function is called AT MOST ONCE per
-    // window: if Storage cleanup fails the retry button repeats ONLY the Storage removal, never the deletion. Only a path that is exactly
-    // the one the server enforces for that release (<id>/<version>/<id>-<version>.mzaddon) is ever sent to Storage. SQL / Storage are NOT
-    // exercised by the browser check (stubbed client).
-    async function storageAbsent(bucket, path) {                       // true = the object is not in the bucket; throws when it cannot be told
-      const i = path.lastIndexOf('/'), dir = path.slice(0, i), name = path.slice(i + 1);
-      const { data, error } = await bucket.list(dir, { limit: 100, search: name });
-      if (error) throw new Error(error.message || String(error));
-      return !(data || []).some((o) => o && o.name === name);
-    }
-    // remove() lists the objects it really deleted; one it could not delete (policy refusal) is just missing from that list, with no error.
-    // So everything not reported as removed is checked, never assumed. Returns {done:[{path,how}], failed:[{path,reason}]}.
-    async function removeFromStorage(paths) {
-      const bucket = sb.storage.from('addons'), done = [], failed = [];
-      let res = null, rerr = null;
-      try { res = await bucket.remove(paths); if (res && res.error) rerr = res.error; } catch (e) { rerr = e; }
-      const rmsg = rerr ? (rerr.message || String(rerr)) : '';
-      const sp = ADDON.splitRemoved(paths, rerr ? [] : (res && res.data));
-      sp.removed.forEach((p) => done.push({ path: p, how: 'removed' }));
-      for (const p of sp.notReported) {
-        try {
-          if (await storageAbsent(bucket, p)) done.push({ path: p, how: 'already absent' });
-          else failed.push({ path: p, reason: rerr ? rmsg : 'Storage did not remove it (the delete was refused or did not happen)' });
-        } catch (e) { failed.push({ path: p, reason: 'could not check whether it still exists: ' + (e.message || e) + (rerr ? ` (remove error: ${rmsg})` : '') }); }
-      }
-      return { done, failed };
-    }
-
-    // c = { title, intro: [nodes], confirm (exact text), confirmLabel, ack (label | null), runLabel, preflight(): null | refusal text, call(typed): {fn, params},
-    //       interpret(data): {ok, paths, rejected, ...}, success(out, cleaned): text, leftoverNote }
-    function deleteDialog(c) {
-      const typed = h('input', { type: 'text', id: 'delete-confirm', autocomplete: 'off', spellcheck: 'false', placeholder: c.confirm, 'aria-label': c.confirmLabel });
-      const ack = c.ack ? h('input', { type: 'checkbox', id: 'delete-ack' }) : null;
-      const status = h('div', { id: 'delete-status', 'aria-live': 'polite' });
-      const runBtn = h('button', { class: 'btn danger', id: 'btn-delete-run', type: 'button', disabled: true, onclick: () => runDelete() }, c.runLabel);
-      let busy = false, dbDone = false, finished = false, left = false, pending = [], cleaned = 0, out = null, closeDlg = () => {};
-      const sync = () => { const lock = busy || dbDone || finished; typed.disabled = lock; if (ack) ack.disabled = lock;
-        runBtn.disabled = lock || !ADDON.confirmMatches(typed.value, c.confirm) || (!!ack && !ack.checked); };
-      typed.addEventListener('input', sync); if (ack) ack.addEventListener('change', sync);
-      const say = (kind, text, actions, extra) => status.replaceChildren(text ? h('div', { class: kind === 'err' ? 'banner' : 'card', 'data-kind': kind, style: 'margin-top:12px' },
-        h('p', { class: kind === 'err' ? 'warn' : '', style: 'margin:0 0 8px' }, text), extra || null, actions && actions.length ? h('div', { class: 'row' }, actions) : null) : []);
-      const btn = (label, cls, id, fn) => h('button', { class: 'btn small ' + cls, type: 'button', id, onclick: fn }, label);
-      const canLeave = () => !busy && !(dbDone && pending.length > 0 && !left);
-      const rejNote = () => (out && out.rejected && out.rejected.length ? ` The server also returned ${out.rejected.length} Storage path(s) that are not the expected path of this ${c.what}; they were NOT sent to Storage: ${out.rejected.join(', ')}.` : '');
-      const stop = (msg) => { busy = false; sync(); say('err', msg); toast(msg, true); };      // nothing was changed
-
-      async function cleanup() {
-        busy = true; sync();
-        say('info', `Step 3 of 3: removing ${pending.length} package file${pending.length === 1 ? '' : 's'} from Storage…`);
-        const res = await removeFromStorage(pending);
-        cleaned += res.done.length; pending = res.failed.map((f) => f.path); busy = false; sync();
-        if (!pending.length) {
-          finished = true; sync();
-          const msg = c.success(out, cleaned) + rejNote();
-          toast(msg.split('. ')[0] + '.'); say('ok', msg); return;
-        }
-        const msg = `The database deletion WAS done and is not repeated, but ${pending.length} package file${pending.length === 1 ? '' : 's'} could not be removed from Storage` + (cleaned ? ` (${cleaned} other file${cleaned === 1 ? ' was' : 's were'} removed)` : '') + '. The files are private (users cannot reach them) but still take space. “Retry Storage clean-up” repeats only the Storage removal.' + rejNote();
-        toast(`${pending.length} package file${pending.length === 1 ? '' : 's'} could not be removed from Storage. Retry the clean-up.`, true);
-        say('err', msg, [
-          btn('Retry Storage clean-up', 'primary', 'btn-delete-retry', () => cleanup()),
-          btn('Copy file paths', '', 'btn-delete-copy', async () => { try { await navigator.clipboard.writeText(pending.join('\n')); toast('File paths copied'); } catch (e) { toast('Could not copy automatically: select the paths in the message and copy them.', true); } }),
-          btn('Close without cleaning up', 'danger', 'btn-delete-leave', () => { left = true; toast(`${pending.length} package file${pending.length === 1 ? ' is' : 's are'} still in Storage (private). Paths: ${pending.join(', ')}`, true); closeDlg(); })],
-        h('ul', { id: 'delete-leftovers' }, res.failed.map((f) => h('li', {}, h('code', {}, f.path), ' — ', f.reason))));
-      }
-
-      async function runDelete() {
-        if (busy || dbDone || finished || runBtn.disabled) return;
-        busy = true; sync(); say('info', 'Step 1 of 3: checking the current state on the server…');
-        let why; try { why = await c.preflight(); } catch (e) { return stop('Nothing was changed. Could not read the current state: ' + e.message); }
-        if (why) return stop('Nothing was changed. ' + why);
-        say('info', 'Step 2 of 3: deleting from the database…');
-        const call = c.call(typed.value); let data;
-        try { data = await rpc(call.fn, call.params); }
-        catch (e) {
-          busy = false; sync();
-          const k = ADDON.classifyDeleteError(e.message, call.fn);
-          const msg = k === 'missing' ? `Nothing was deleted. ${call.fn} is not available on this server: database migration 0014 has not been applied yet.`
-            : k === 'in_use' && call.fn === 'admin_delete_addon' ? ADDON.addonDeleteRefusalText(e.message)
-            : k === 'stale' || k === 'in_use' || k === 'confirm' ? `Nothing was deleted. ${e.message}`
-            : k === 'unknown' ? `The server says it does not know this ${c.what}: ${e.message}. If an earlier attempt did not get an answer, or someone else deleted it, it may be gone: reload the data to see. Storage was not touched.${c.leftoverNote}`
-            : `The server did not confirm the deletion (${e.message}). It may or may not have been deleted. Storage was NOT touched. Reload the data to see what the server has now.${c.leftoverNote}`;
-          toast(msg, true); say('err', msg, [btn('Reload data', '', 'btn-delete-reload', () => go('addons'))]); return;
-        }
-        out = c.interpret(data);
-        if (!out.ok) {
-          busy = false; sync();
-          const msg = `The server answered, but not with a confirmation of this deletion, so Storage was NOT touched. Reload the data to see what the server has now.${c.leftoverNote}`;
-          toast(msg, true); say('err', msg, [btn('Reload data', '', 'btn-delete-reload', () => go('addons'))]); return;
-        }
-        dbDone = true; pending = out.paths.slice(); go('addons');                // the deletion is confirmed: refresh the lists and counts in the background
-        if (!pending.length) { busy = false; finished = true; sync(); const msg = c.success(out, 0) + rejNote(); toast(msg.split('. ')[0] + '.'); say('ok', msg); return; }
-        return cleanup();
-      }
-
-      const body = h('div', { id: 'delete-dialog' }, c.intro,
-        ack ? h('div', { class: 'field' }, h('label', {}, ack, ' ' + c.ack)) : null,
-        h('div', { class: 'field' }, h('label', { for: 'delete-confirm' }, c.confirmLabel), typed),
-        h('div', { class: 'row', style: 'margin-top:12px' }, runBtn), status);
-      closeDlg = modal(c.title, body, [{ label: 'Close', run: (cl) => { if (canLeave()) cl(); else toast(busy ? 'Wait until the current step has finished.' : 'Package files are still in Storage: use Retry Storage clean-up, or “Close without cleaning up”.', true); return true; } }], canLeave);
-    }
-
-    const PC_WARNING = 'Deleting a server package does NOT delete the copies already installed on users’ PCs. Apps keep what they installed; only a YANKED version makes apps stop running it.';
-    function deleteReleaseDialog(id, r, rev) {
-      const where = `${id} ${r.version}`;
-      deleteDialog({
-        what: 'release', title: `Delete version: ${where}`, confirm: r.version, confirmLabel: `Type the version (${r.version}) to confirm`, runLabel: 'Delete this version',
-        leftoverNote: r.storagePath ? ` If the release is gone after reloading, its package file ${r.storagePath} may still be in Storage (private; users cannot reach it).` : '',
-        intro: [
-          h('p', {}, `Permanently deletes the release ${where} (seq ${r.seq}) from the database and then removes its package file from Storage. This cannot be undone.`),
-          h('p', { class: 'warn', id: 'delete-pc-warning' }, PC_WARNING),
-          h('p', {}, r.yanked ? 'This release is yanked. It stays on the revoked list after deletion, so apps that run it are still told to stop it.'
-            : 'This release is NOT yanked, so no revocation is kept: PCs that installed it keep running it. If apps must stop it, Cancel, Yank it first, and delete it afterwards.'),
-          h('p', { class: 'hint' }, `The version number ${r.version} and seq ${r.seq} of ${id} are burnt for good: a new release needs a new version number and a higher seq. The server refuses the ACTIVE version and the version users are offered right now, and writes an audit entry. The database is changed first; if removing the file from Storage fails you can retry that part without deleting again.`),
-          h('p', { class: 'hint' }, `Package file: ${r.storagePath || '(none recorded)'}`)],
-        async preflight() {
-          const [rl, sl] = await Promise.all([rpc('admin_list_addon_releases'), rpc('admin_get_addon_selection')]);
-          const fr = rl.find((x) => x.addon_id === id && x.version === r.version), sel = ADDON.selectionFor(sl, id);
-          const why = ADDON.deleteEligibility(fr, sel); if (why) return why;
-          if (fr.sha256 !== r.sha256) return 'This release was changed since this window opened. Close it, refresh the page and review it again.';
-          if ((sel.revision == null ? null : sel.revision) !== (rev == null ? null : rev)) return 'The selection of this add-on was changed by someone else since this window opened. Close it, refresh the page and review it again.';
-          return null;
-        },
-        call: () => ADDON.deleteReleaseCall(id, r.version, rev),
-        interpret: (data) => { const p = ADDON.parseDeleteReleaseResult(data, id, r.version); return { ok: p.ok, paths: p.path ? [p.path] : [], rejected: p.rejected ? [p.rejected] : [], wasYanked: p.wasYanked, revocationKept: p.revocationKept }; },
-        success: (o, n) => `Deleted ${where}. ` + (o.revocationKept ? 'It was yanked and stays on the revoked list. ' : 'It was not yanked, so no revocation is kept. ')
-          + (o.paths.length ? (n ? 'The package file was removed from Storage. ' : 'The package file is no longer in Storage. ') : 'There was no package file to remove. ')
-          + 'The server wrote an audit entry. Copies already installed on PCs were NOT removed.',
-      });
-    }
-
-    function deleteAddonDialog(a) {
-      const id = a.id, imp = ADDON.addonDeleteImpact(releases.filter((x) => x.addon_id === id));
-      deleteDialog({
-        what: 'add-on', title: `Delete add-on: ${a.name} (${id})`, confirm: id, confirmLabel: `Type the add-on id (${id}) to confirm`, runLabel: 'Delete this add-on',
-        leftoverNote: ` If the add-on is gone after reloading, its package files (folder ${id}/ in the private “addons” bucket) may still be in Storage.`,
-        intro: [
-          h('p', {}, `Permanently deletes the add-on ${id}: its name record, its selection (active / previous / deactivated), and ${imp.total} release record${imp.total === 1 ? '' : 's'}; then removes the package files from Storage. This cannot be undone.`),
-          h('p', { class: 'warn', id: 'delete-pc-warning' }, PC_WARNING),
-          imp.offeredVersion ? h('p', { class: 'warn', id: 'delete-offered-warning' }, ADDON.deleteAddonBlock(imp.offeredVersion)) : null,
-          h('p', {}, imp.total ? `${imp.yanked} of ${imp.total} release${imp.total === 1 ? ' is' : 's are'} yanked and stay on the revoked list. ${imp.notYanked ? `The other ${imp.notYanked} ${imp.notYanked === 1 ? 'is' : 'are'} NOT yanked, so no revocation is kept for ${imp.notYanked === 1 ? 'it' : 'them'}: PCs that installed ${imp.notYanked === 1 ? 'it keeps' : 'them keep'} running ${imp.notYanked === 1 ? 'it' : 'them'}. If apps must stop a version, Cancel and Yank it first.` : ''}` : 'This add-on has no releases, so only its name record is deleted.'),
-          h('p', { class: 'hint' }, `All ${imp.total} version numbers and seqs of ${id} are burnt for good. The feature switch${a.featureKey ? ' ' + a.featureKey : ''} on the Pages tab is not deleted. The server refuses to delete an add-on that users are offered right now (deactivate it first) and writes an audit entry. The database is changed first; if removing files from Storage fails you can retry that part without deleting again.`)],
-        async preflight() {
-          const [rl, ml] = await Promise.all([rpc('admin_list_addon_releases'), rpc('admin_list_addons')]);
-          const mine = rl.filter((x) => x.addon_id === id);
-          if (!mine.length && !ml.some((x) => x.addon_id === id)) return `${id} no longer exists. Close this window and refresh the page.`;
-          const now = ADDON.addonDeleteImpact(mine);
-          if (now.offeredVersion) return ADDON.deleteAddonBlock(now.offeredVersion);         // Step 2.7: do not even ask the server
-          if (JSON.stringify(now) !== JSON.stringify(imp)) return `The releases of ${id} changed since this window opened (now ${now.total} release${now.total === 1 ? '' : 's'}${now.offeredVersion ? ', offered: ' + now.offeredVersion : ''}). Close it, refresh the page and review it again.`;
-          return null;
-        },
-        call: (typedText) => ADDON.deleteAddonCall(id, typedText),
-        interpret: (data) => { const p = ADDON.parseDeleteAddonResult(data, id); return { ok: p.ok, paths: p.paths, rejected: p.rejected, releasesDeleted: p.releasesDeleted, revocationsKept: p.revocationsKept }; },
-        success: (o, n) => `Deleted add-on ${id}: ${o.releasesDeleted == null ? 'its' : o.releasesDeleted} release record${o.releasesDeleted === 1 ? '' : 's'} deleted, ${o.revocationsKept == null ? 'the' : o.revocationsKept} revocation${o.revocationsKept === 1 ? '' : 's'} kept, `
-          + (o.paths.length ? `${n} package file${n === 1 ? '' : 's'} removed from Storage. ` : 'no package files to remove. ') + 'The server wrote an audit entry. Copies already installed on PCs were NOT removed.',
-      });
-    }
-
-    // ---- v1.0.0 (migration 0024): Upcoming features notice board. Announcements are plain data; "Release" does NOT upload anything itself: it points the
-    // existing "Publish a new release" form below at the linked add-on id, and the database promotes the announcement inside the publish transaction.
-    let releaseFor = null;                                    // {id, addon_id, title} while the publish form below is releasing an announcement
-    const releaseBanner = h('div', { id: 'upcoming-release-banner' });
-    function drawReleaseBanner() {
-      releaseBanner.replaceChildren(releaseFor ? h('div', { class: 'banner', style: 'margin:0 0 12px' },
-        h('p', { style: 'margin:0 0 6px' }, h('b', {}, `Releasing “${releaseFor.title}”`), ' — the package must be for add-on ', h('code', {}, releaseFor.addon_id),
-          '. Choose its signed .mzaddon and release.json below. When the release is published the announcement leaves Upcoming features and the add-on appears in Add-ons automatically.'),
-        h('button', { class: 'btn small', id: 'btn-upcoming-release-cancel', type: 'button', onclick: () => { releaseFor = null; drawReleaseBanner(); check(); } }, 'Stop releasing this announcement')) : []);
-    }
-    const ADDON_ID_RE = /^[a-z0-9_]{1,32}$/;
-    // 0024 has the 6-argument admin_upsert_upcoming_feature; 0030 replaced it with a 7-argument version whose p_image_data is optional (default null = no image).
-    // So p_image_data is sent ONLY when there is an image: a no-image save then works on both schema generations. On 0030 an omitted image clears the stored one
-    // (the function writes image_data = the argument), which is exactly what 'Remove image' means.
-    function upcomingUpsertParams(u, v, image) {
-      const params = { p_id: u ? u.id : null, p_title: v.title, p_description: v.description, p_addon_id: v.addon_id || null,
-        p_sort_order: v.sort_order, p_expected_updated_at: u ? u.updated_at : null };
-      if (image) params.p_image_data = image;
-      return params;
-    }
-    // PostgREST answers PGRST202 / 'Could not find the function ... in the schema cache' (or Postgres 'function ... does not exist') when no overload matches the sent parameter names.
-    function isMissingFunctionError(msg) { return /could not find the function|PGRST202|function\b[^\n]*\bdoes not exist|in the schema cache/i.test(String(msg || '')); }
-    const MIG_0030_IMAGE_MSG = 'Thumbnails need migration 0030_upcoming_features_management.sql, which is not applied on this server. Nothing was saved. Your text and image are still in this form: apply 0030, or press Remove image to save without a thumbnail.';
-    const MIG_0030_FEATURE_MSG = (what) => what + ' needs migration 0030_upcoming_features_management.sql, which is not applied on this server. Nothing was changed.';
-    // ---- Part 8B (migration 0030): the announcement form now has an optional thumbnail (local file picker, re-encoded to a small data: image; no URL field).
-    function upcomingModal(u) {
-      let image = u && u.image_data && ANN_IMG_RE.test(u.image_data) ? u.image_data : null;
-      const title = h('input', { type: 'text', id: 'upcoming-title', maxlength: '80', placeholder: 'Feature name', value: u ? u.title : '' });
-      const desc = h('textarea', { id: 'upcoming-desc', maxlength: '400', placeholder: 'One or two sentences users will read. Plain text only.' }, u ? u.description : '');
-      const addon = h('input', { type: 'text', id: 'upcoming-addon', maxlength: '32', placeholder: 'add-on id (optional until you release it)', value: u && u.addon_id ? u.addon_id : '' });
-      const sort = h('input', { type: 'number', id: 'upcoming-sort', value: u ? String(u.sort_order) : '100', min: '0', max: '100000' });
-      const preview = h('div', { class: 'ann-preview', id: 'upcoming-preview' });
-      const drawPreview = () => preview.replaceChildren(image ? h('img', { class: 'ann-thumb', src: image, alt: '' }) : h('span', { class: 'hint' }, 'No image'));
-      drawPreview();
-      const file = h('input', { type: 'file', id: 'upcoming-image', accept: 'image/png,image/jpeg,image/webp' });
-      file.addEventListener('change', async () => {
-        const f = file.files && file.files[0]; if (!f) return;
-        try { image = await annThumb(f); drawPreview(); } catch (e) { toast(e.message, true); file.value = ''; }
-      });
-      modal(u ? 'Edit announcement' : 'New upcoming feature', h('div', {},
-        h('div', { class: 'field' }, h('label', {}, 'Title (max 80 characters)'), title),
-        h('div', { class: 'field' }, h('label', {}, 'Description (max 400 characters)'), desc),
-        h('div', { class: 'field' }, h('label', {}, 'Thumbnail (optional; PNG, JPEG or WebP, shrunk to 128 px and stored inside the announcement)'), file,
-          h('div', { class: 'row', style: 'margin-top:6px' }, preview, h('button', { class: 'btn small', type: 'button', id: 'upcoming-image-clear', onclick: () => { image = null; file.value = ''; drawPreview(); } }, 'Remove image'))),
-        h('div', { class: 'field' }, h('label', {}, 'Add-on id (optional; lowercase letters, digits, underscore; the stable id the signed package will use)'), addon),
-        h('div', { class: 'row' }, h('label', { class: 'name' }, 'Order (lower first; or use the ▲ ▼ buttons in the list)'), sort),
-        h('p', { class: 'hint' }, 'New announcements are saved as a draft: users only see it after you press Publish.')),
-      [{ label: 'Cancel', run: (c) => c() }, { label: 'Save', cls: 'primary', run: async (c) => {
-        if (!title.value.trim()) { toast('Write the title first', true); return true; }
-        const id = addon.value.trim();
-        if (id && !ADDON_ID_RE.test(id)) { toast('Add-on id: lowercase letters, digits and underscore only (max 32)', true); return true; }
-        const params = upcomingUpsertParams(u, { title: title.value.trim(), description: desc.value.trim(), addon_id: id, sort_order: Number(sort.value || 100) }, image);
-        try { await rpc('admin_upsert_upcoming_feature', params); }
-        catch (e) {                                                  // keep the dialog open: the typed values and the chosen image stay so the user can retry
-          if (params.p_image_data && isMissingFunctionError(e.message)) { upcoming0030Missing = true; toast(MIG_0030_IMAGE_MSG, true); }
-          else toast(e.message, true);
-          return true;
-        }
-        toast('Announcement saved'); c(); go('addons'); } }]);
-    }
-    let upcoming0030Missing = false;                                // learned from a 'function not found' answer; survives go('addons') redraws
-    let upcomingQuery = '', upcomingFilter = 'all';          // list view state; survives go('addons') redraws within this page session
-    function upcomingPanel() {
-      const box = h('div', { class: 'card', id: 'upcoming-features', style: 'margin-bottom:20px' }, h('h3', {}, 'Upcoming features'));
-      if (!upcoming.ok) { box.append(h('p', { class: 'hint' }, 'Not available on this server yet (apply migration 0024_upcoming_features.sql). ' + upcoming.error)); return box; }
-      const list = upcoming.data;
-      // Schema generation: 0030 added archived_at to every row, so rows reveal it. An EMPTY list reveals nothing -> 'unknown' (never guessed).
-      const schema = list.length ? (list.every((r) => r && typeof r === 'object' && 'archived_at' in r) ? '0030' : '0024') : 'unknown';
-      const needs0030 = schema === '0024' || (upcoming0030Missing && schema !== '0030');   // true only when 0030 is KNOWN to be missing
-      box.append(h('p', { class: 'hint' }, 'The notice board users see under Settings → Add-ons → Upcoming features. Only Published, non-archived announcements are shown, in the order below. Deleting an announcement only removes the announcement — never an add-on or a release. Announcements are separate from add-on packages and releases.'),
-        needs0030 ? h('p', { class: 'warn', id: 'upcoming-needs-0030' }, 'Thumbnails, Archive / Restore and the ▲ ▼ reorder buttons need migration 0030_upcoming_features_management.sql (not applied on this server). Creating and editing announcements without an image, publishing, deleting, and typing the Order number all work with 0024.') : null,
-        !needs0030 && schema === 'unknown' ? h('p', { class: 'hint', id: 'upcoming-schema-unknown' }, 'No announcements yet, so this server\'s schema cannot be detected. Announcements without an image save normally; thumbnails, Archive / Restore and ▲ ▼ reorder need migration 0030_upcoming_features_management.sql.') : null,
-        h('div', { class: 'row', style: 'margin-bottom:8px; gap:8px; flex-wrap:wrap' },
-          h('button', { class: 'btn primary small', id: 'btn-upcoming-new', type: 'button', onclick: () => upcomingModal(null) }, 'New announcement'),
-          h('input', { type: 'search', id: 'upcoming-search', placeholder: 'Search title, text or add-on id', value: upcomingQuery, style: 'max-width:260px',
-            oninput: (ev) => { upcomingQuery = ev.target.value; drawRows(); } }),
-          ...[['all', 'All'], ['published', 'Published'], ['draft', 'Unpublished'], ['archived', 'Archived']].map(([k, lbl]) =>
-            h('button', { class: 'btn small' + (upcomingFilter === k ? ' primary' : ''), type: 'button', 'data-filter': k, onclick: () => { upcomingFilter = k; drawRows(); drawChips(); } }, lbl))));
-      const chipsHost = box.querySelectorAll('[data-filter]');
-      function drawChips() { chipsHost.forEach((b) => b.classList.toggle('primary', b.getAttribute('data-filter') === upcomingFilter)); }
-      const holder = h('div', { id: 'upcoming-list' });
-      box.append(holder);
-      const isArch = (u) => !!u.archived_at;
-      const stateOf = (u) => isArch(u) ? 'archived' : u.status;
-      const badge = (u) => { const st = stateOf(u);
-        return h('span', { class: 'badge' + (st === 'published' ? ' ok' : st === 'released' ? '' : ' suspended'), 'data-state': st }, st === 'published' ? 'Published' : st === 'released' ? 'Released' : st === 'archived' ? 'Archived' : 'Unpublished'); };
-      async function move(u, dir) {                                   // reorder among the NON-archived, non-released rows in the current order
-        const ids = list.filter((x) => !isArch(x) && x.status !== 'released').map((x) => x.id);
-        const i = ids.indexOf(u.id), j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return;
-        [ids[i], ids[j]] = [ids[j], ids[i]];
-        try { await rpc('admin_reorder_upcoming_features', { p_ids: ids }); }
-        catch (e) { if (isMissingFunctionError(e.message)) { upcoming0030Missing = true; toast(MIG_0030_FEATURE_MSG('Reordering with ▲ ▼'), true); go('addons'); return; } toast(e.message, true); return; }
-        toast('Order saved'); go('addons');
-      }
-      function drawRows() {
-        const q = upcomingQuery.trim().toLowerCase();
-        const shown = list.filter((u) => {
-          const st = stateOf(u);
-          if (upcomingFilter === 'published' && st !== 'published') return false;
-          if (upcomingFilter === 'draft' && st !== 'draft') return false;
-          if (upcomingFilter === 'archived' && st !== 'archived') return false;
-          return !q || (u.title + ' ' + (u.description || '') + ' ' + (u.addon_id || '')).toLowerCase().includes(q);
-        });
-        if (!list.length) { holder.replaceChildren(h('p', { class: 'hint', id: 'upcoming-empty' }, 'No announcements yet.')); return; }
-        if (!shown.length) { holder.replaceChildren(h('p', { class: 'hint', id: 'upcoming-nomatch' }, 'No announcement matches this search / filter.')); return; }
-        holder.replaceChildren(h('div', { class: 'tablewrap' }, h('table', { id: 'upcoming-table' }, h('thead', {}, h('tr', {}, ['', 'Title', 'Add-on id', 'Order', 'State', 'Actions'].map((x) => h('th', {}, x)))),
-          h('tbody', {}, shown.map((u) => { const movable = !needs0030 && !isArch(u) && u.status !== 'released';
-            return h('tr', { 'data-upcoming': u.id, 'data-status': u.status, 'data-archived': isArch(u) ? '1' : '0' },
-            h('td', {}, u.image_data && ANN_IMG_RE.test(u.image_data) ? h('img', { class: 'ann-thumb', src: u.image_data, alt: '' }) : null),
-            h('td', {}, h('b', {}, u.title), u.description ? h('div', { class: 'hint' }, u.description) : null, h('div', { class: 'hint' }, 'Updated ' + fmtShort(u.updated_at))),
-            h('td', {}, u.addon_id ? h('code', {}, u.addon_id) : h('span', { class: 'hint' }, '—'), u.status === 'released' && u.released_version ? h('div', { class: 'hint' }, `released as v${u.released_version}`) : null),
-            h('td', {}, String(u.sort_order),
-              movable ? h('span', {}, ' ', h('button', { class: 'btn small', 'data-act': 'up', type: 'button', title: 'Show earlier', onclick: () => move(u, -1) }, '▲'),
-                ' ', h('button', { class: 'btn small', 'data-act': 'down', type: 'button', title: 'Show later', onclick: () => move(u, 1) }, '▼')) : null),
-            h('td', {}, badge(u)),
-            h('td', { class: 'actions' },
-              h('button', { class: 'btn small', 'data-act': 'edit', type: 'button', onclick: () => upcomingModal(u) }, 'Edit'),
-              u.status === 'draft' && !isArch(u) ? h('button', { class: 'btn small primary', 'data-act': 'publish', type: 'button', onclick: async () => { await act(() => rpc('admin_set_upcoming_feature_status', { p_id: u.id, p_status: 'published', p_expected_updated_at: u.updated_at }), 'Published: users can now see it'); go('addons'); } }, 'Publish') : null,
-              u.status === 'published' ? h('button', { class: 'btn small', 'data-act': 'unpublish', type: 'button', onclick: async () => { await act(() => rpc('admin_set_upcoming_feature_status', { p_id: u.id, p_status: 'draft', p_expected_updated_at: u.updated_at }), 'Hidden from users'); go('addons'); } }, 'Unpublish') : null,
-              !needs0030 && u.status !== 'released' && !isArch(u) ? h('button', { class: 'btn small', 'data-act': 'archive', type: 'button', onclick: () => confirmBox(`Archive “${u.title}”?`, 'It is hidden from users (and unpublished) and moved to the Archived list. You can restore it later as an unpublished draft.', 'Archive',
-                async () => { try { await rpc('admin_set_upcoming_feature_archived', { p_id: u.id, p_archived: true, p_expected_updated_at: u.updated_at }); } catch (e) { if (isMissingFunctionError(e.message)) { upcoming0030Missing = true; toast(MIG_0030_FEATURE_MSG('Archive'), true); go('addons'); return; } toast(e.message, true); throw e; } toast('Archived'); go('addons'); }) }, 'Archive') : null,
-              !needs0030 && isArch(u) ? h('button', { class: 'btn small', 'data-act': 'restore', type: 'button', onclick: async () => { try { await rpc('admin_set_upcoming_feature_archived', { p_id: u.id, p_archived: false, p_expected_updated_at: u.updated_at }); } catch (e) { if (isMissingFunctionError(e.message)) { upcoming0030Missing = true; toast(MIG_0030_FEATURE_MSG('Restore'), true); go('addons'); return; } toast(e.message, true); return; } toast('Restored as an unpublished draft'); go('addons'); } }, 'Restore') : null,
-              u.status !== 'released' && !isArch(u) ? h('button', { class: 'btn small', 'data-act': 'release', type: 'button', disabled: !u.addon_id, title: u.addon_id ? 'Release this add-on through the signed publish form below' : 'Add an add-on id first (Edit)',
-                onclick: () => { releaseFor = { id: u.id, addon_id: u.addon_id, title: u.title }; drawReleaseBanner(); check(); const t = document.getElementById('addon-publish'); if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'Release…') : null,
-              h('button', { class: 'btn small danger', 'data-act': 'delete', type: 'button', onclick: () => confirmBox(`Delete “${u.title}”?`,
-                'Only this announcement is deleted and it disappears from users’ Upcoming features. Published add-ons and releases are not touched.', 'Delete announcement',
-                async () => { await act(() => rpc('admin_delete_upcoming_feature', { p_id: u.id }), 'Announcement deleted'); go('addons'); }) }, 'Delete')));
-          })))));
-      }
-      drawRows();
-      return box;
-    }
-
-    // ---- publish form
-    const activateIn =h('input', { type: 'checkbox', id: 'addon-activate', checked: true });
-    const pkgIn = h('input', { type: 'file', id: 'addon-pkg', accept: '.mzaddon,application/zip' });
-    const sideIn = h('input', { type: 'file', id: 'addon-sidecar', accept: '.json,application/json' });
-    const checks = h('div', { id: 'addon-checks' });
-    const preview = h('div', { id: 'addon-preview' });
-    const status = h('div', { id: 'addon-status', 'aria-live': 'polite' });
-    const publishBtn = h('button', { class: 'btn primary', id: 'btn-addon-publish', type: 'button', disabled: true, onclick: () => runPublish() }, 'Upload and publish');
-    let ready = null;                                         // {release, buf} once every check passed
-    let uploaded = false;                                     // the package is already in Storage (a retry then only repeats the publish step)
-    let busy = false; let seqToken = 0;
-    const setStatus = (kind, text, actions) => status.replaceChildren(text ? h('div', { class: kind === 'err' ? 'banner' : 'card', style: 'margin-top:12px' },
-      h('p', { class: kind === 'err' ? 'warn' : '', style: 'margin:0 0 8px' }, text), actions ? h('div', { class: 'row' }, actions) : null) : []);
-    const line = (ok, text) => h('li', { class: ok ? 'ok' : 'bad' }, h('span', { class: 'badge ' + (ok ? 'ok' : 'suspended') }, ok ? 'OK' : 'Problem'), ' ', text);
-
-    async function check() {
-      const my = ++seqToken; ready = null; uploaded = false; publishBtn.disabled = true; setStatus(); preview.replaceChildren();
-      if (!pkgIn.files[0] || !sideIn.files[0]) { checks.replaceChildren(h('p', { class: 'hint' }, 'Choose the signed package (.mzaddon) and its release.json from your build tool.')); return; }
-      const out = [];
-      let res; try { res = ADDON.parseSidecar(await sideIn.files[0].text(), known); } catch (e) { res = { ok: false, errors: ['Could not read release.json: ' + e.message] }; }
-      if (my !== seqToken) return;
-      if (!res.ok) res.errors.forEach((e) => out.push(line(false, e))); else out.push(line(true, 'release.json is valid'));
-      let buf = null, pkg = null;
-      try {
-        buf = await pkgIn.files[0].arrayBuffer();
-        pkg = { name: pkgIn.files[0].name, size: buf.byteLength, head: new Uint8Array(buf.slice(0, 4)), sha256: await ADDON.sha256Hex(buf, window.crypto && window.crypto.subtle) };
-      } catch (e) { out.push(line(false, 'Could not read/hash the package: ' + e.message)); }
-      if (my !== seqToken) return;
-      if (pkg) out.push(line(true, `Package: ${pkg.name}, ${ADDON.fmtBytes(pkg.size)} (${pkg.size} bytes), SHA-256 ${pkg.sha256}`));
-      let errs = [];
-      if (res.ok && pkg) {
-        errs = ADDON.checkPackage(res.release, pkg).concat(ADDON.conflictsWith(res.release, releases));
-        if (releaseFor && res.release.addon_id !== releaseFor.addon_id) errs.push(`This package is for add-on “${res.release.addon_id}”, but you are releasing “${releaseFor.title}” which is linked to “${releaseFor.addon_id}”. Choose the right package, or press “Stop releasing this announcement”.`);
-        if (releaseFor && res.release.channel !== 'stable') errs.push('An announcement is only promoted by a STABLE release. Publish a stable release for it.');
-        if (!errs.length) out.push(line(true, 'The package matches release.json (size and SHA-256), and the version/seq are new'));
-        errs.forEach((e) => out.push(line(false, e)));
-      }
-      checks.replaceChildren(h('ul', { class: 'checks' }, out));
-      if (res.ok) {
-        const r = res.release;
-        preview.replaceChildren(h('div', { class: 'card', style: 'margin-top:12px' }, h('h3', {}, 'Release preview'),
-          h('p', { style: 'margin:0 0 4px' }, h('b', {}, r.title), ` — ${r.addon_id} ${r.version} (seq ${r.seq}, ${r.channel})`),
-          h('p', {}, r.summary || '—'),
-          h('p', { class: 'hint' }, `Unlocked by feature ${r.feature_key} · works with core ${r.min_core || 'any'} to ${r.max_core || 'any'} · uploads to ${r.storage_path}`),
-          ADDON.noteSections(r.notes).map(([t, lines]) => h('div', {}, h('h3', { style: 'margin-top:10px' }, t), h('ul', {}, lines.map((x) => h('li', {}, x))))),
-          ADDON.noteSections(r.notes).length ? null : h('p', { class: 'hint' }, 'No release notes in this release.')));
-      }
-      if (res.ok && pkg && !errs.length) { ready = { release: res.release, buf }; publishBtn.disabled = false; }
-    }
-    pkgIn.addEventListener('change', check); sideIn.addEventListener('change', check);
-
-    async function runPublish() {
-      if (busy || !ready) return;
-      busy = true; publishBtn.disabled = true; pkgIn.disabled = sideIn.disabled = true;
-      const { release, buf } = ready; const retry = () => runPublish();
-      const fail = (stage, msg) => {
-        busy = false; publishBtn.disabled = false; pkgIn.disabled = sideIn.disabled = false; toast(msg, true);
-        const acts = [h('button', { class: 'btn small primary', id: 'btn-addon-retry', type: 'button', onclick: retry }, 'Retry')];
-        if (uploaded) acts.push(h('button', { class: 'btn small danger', id: 'btn-addon-remove', type: 'button', onclick: async () => {
-          const { error } = await sb.storage.from('addons').remove([release.storage_path]);
-          if (error) return toast('Could not remove the uploaded file: ' + error.message, true);
-          uploaded = false; toast('Uploaded file removed'); setStatus('err', 'The uploaded file was removed. Nothing is published.', [h('button', { class: 'btn small primary', type: 'button', onclick: retry }, 'Retry upload and publish')]);
-        } }, 'Remove uploaded file'));
-        setStatus('err', stage === 'upload'
-          ? `Upload failed, so NOTHING was published: ${msg}`
-          : `The package was uploaded to Storage but the release was NOT published: ${msg}. Users cannot see or download it. Retry will repeat only the publish step; or remove the uploaded file.`, acts);
-      };
-      try {
-        const fresh = await rpc('admin_list_addon_releases');                 // someone may have published meanwhile: re-check before touching Storage
-        const conflicts = ADDON.conflictsWith(release, fresh);
-        if (conflicts.length) { busy = false; pkgIn.disabled = sideIn.disabled = false; setStatus('err', conflicts.join(' ')); toast('Not published: ' + conflicts[0], true); return; }
-      } catch (e) { return fail('upload', 'Could not check the existing releases: ' + e.message); }
-      if (!uploaded) {
-        setStatus('info', `Uploading ${ADDON.fmtBytes(release.size)} to Storage…`);
-        const { error } = await sb.storage.from('addons').upload(release.storage_path, buf, { contentType: 'application/zip', upsert: true });
-        if (error) return fail('upload', error.message || String(error));
-        uploaded = true;
-      }
-      setStatus('info', 'Package uploaded. Publishing the release…');
-      try {
-        await rpc('admin_publish_addon', { p: release });
-      } catch (e) { return fail('publish', e.message); }
-      let activated = false;
-      if (activateIn.checked) {
-        try {
-          const cur = ADDON.selectionFor(await rpc('admin_get_addon_selection').catch(() => []), release.addon_id);
-          await rpc('admin_set_addon_active', { p_addon: release.addon_id, p_version: release.version, p_expected_revision: cur ? cur.revision : null });
-          activated = true;
-        } catch (e) { toast(`Published, but could not make it active: ${e.message}. Use “Make active” in the table.`, true); }
-      }
-      busy = false; toast(`${release.addon_id} ${release.version} published${activated ? ' and active' : ''}${releaseFor && releaseFor.addon_id === release.addon_id ? '. The announcement was promoted to Add-ons.' : ''}`);
-      go('addons');
-    }
-
-    main.replaceChildren(
-      h('div', { class: 'toolbar' }, h('h2', {}, 'Add-ons'), h('button', { class: 'btn small', id: 'btn-addons-refresh', onclick: () => go('addons') }, 'Refresh')),
-      h('p', { class: 'hint' }, 'Optional modules the app downloads. Who may download and use each one is set under Pages → Add-on features. Free users see every add-on in the app; locked ones have Download disabled. Publishing a release does not change what users get unless “Make active after publishing” is ticked: the ACTIVE version is the only one offered. You can make an older version active again (rollback).'),
-      upcomingPanel(),
-      managerPanel(),
-      historyPanel(),
-      h('div', { id: 'addon-selection' }, selectionPanels()),
-      h('div', { class: 'tablewrap' }, h('table', { id: 'addon-releases' }, h('thead', {}, h('tr', {}, ['Add-on', 'Version', 'Seq', 'Size', 'SHA-256', 'Published', 'Feature key', 'State', 'Actions'].map((x) => h('th', {}, x)))),
-        releases.length ? rows : h('tbody', {}, h('tr', {}, h('td', { colspan: '9' }, 'No releases published yet.'))))),
-      h('div', { class: 'card', id: 'addon-publish', style: 'margin-top:20px' }, h('h3', {}, 'Publish a new release'), releaseBanner,
-        h('p', { class: 'hint' }, 'Use the two files your build tool produced. The panel checks that the package is exactly what release.json describes (size and SHA-256 are computed here, in your browser) before anything is uploaded.'),
-        h('div', { class: 'field' }, h('label', {}, 'Signed package (.mzaddon, a ZIP)'), pkgIn),
-        h('div', { class: 'field' }, h('label', {}, 'Release sidecar (release.json)'), sideIn),
-        h('div', { class: 'field' }, h('label', {}, activateIn, ' Make active after publishing (users are offered this version)')),
-        checks, preview, h('div', { class: 'row', style: 'margin-top:12px' }, publishBtn), status));
-    checks.replaceChildren(h('p', { class: 'hint' }, 'Choose the signed package (.mzaddon) and its release.json from your build tool.'));
-    drawReleaseBanner();
+    return h('div', {}, body, h('div', { class: 'dr-btns' }, h('button', { class: 'btn small', type: 'button', 'data-act': 'pages-reset', onclick: async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      try { render(await act(() => rpc('admin_reset_user_pages', { p_user: u.id }), 'Reset to global')); } catch (e) { /* toasted */ }
+      b.disabled = false; } }, 'Reset all to global')));
   }
 
   // ------------------------------------------------------ API configuration
@@ -1543,7 +695,7 @@
     let list = await rpc('admin_list_ai_catalog');
     // Removed Providers & Models (migration 0026): "Remove" ARCHIVES (nothing is deleted) and the archive stays restorable forever. If the server does not
     // have 0026 yet the list cannot load: then every Remove button is disabled, so no older delete path can be used by accident.
-    let removed = { providers: [], models: [] }, archiveReady = true, rmTab = 'providers', rmQuery = '';
+    let removed = { providers: [], models: [] }, archiveReady = true, rmTab = 'providers', rmQuery = '', picked = null, ptab = 'overview';
     const loadRemoved = async () => { try { removed = await rpc('admin_list_removed_ai_catalog'); archiveReady = true; } catch (e) { removed = { providers: [], models: [] }; archiveReady = false; } };
     await loadRemoved();
     let jobs = [];
@@ -2067,8 +1219,12 @@
     }
 
     function draw() {
-      const trs = [];
+      if (!list.some((x) => x.provider === picked)) picked = list.length ? list[0].provider : null;
+      const side = h('nav', { id: 'ai-list', class: 'card', 'aria-label': 'Providers' }, list.map((p) => h('button', { type: 'button', 'data-pick': p.provider, class: p.provider === picked ? 'on' : '', 'aria-current': p.provider === picked ? 'true' : null, onclick: () => { picked = p.provider; draw(); } },
+        h('i', { class: 'ai-dot' + (p.enabled ? ' live' : ''), title: p.enabled ? 'On' : 'Off' }), h('b', {}, p.title), h('small', {}, `${(p.models || []).length} model${(p.models || []).length === 1 ? '' : 's'}`))));
+      const bodies = [];
       for (const p of list) {
+        const trs = [];
         const sw = (on, fn, label) => h('button', { class: 'btn small' + (on ? '' : ' danger'), onclick: fn }, on ? 'On' : 'Off');
         trs.push(h('tr', { class: 'prov', 'data-provider': p.provider },
           h('td', {}, h('b', {}, p.title), ' ', h('code', {}, p.provider), p.hidden ? h('span', { class: 'badge', style: 'margin-left:6px' }, 'Hidden') : null, ' ', h('span', { class: 'badge' + (CL.isCompat(p) ? ' ok' : ''), 'data-adapter': p.adapter, style: 'margin-left:6px' }, CL.adapterLabel(p.adapter))),
@@ -2092,123 +1248,43 @@
               onclick: () => confirmBox(`Remove model ${m.id}?`, `Users can no longer choose it. It is moved to Removed Providers & Models, with its settings kept, and ${p.provider} stays as it is. You can restore it at any time.`, 'Remove', () => reload(() => rpc('admin_archive_ai_model', { p_provider: p.provider, p_model: m.id }), 'Model moved to Removed Providers & Models')) }, 'Remove'))));
         if ((p.packages || []).length) trs.push(h('tr', { 'data-provider': p.provider, class: 'pkgs' }, h('td', { colspan: 4, style: 'padding-left:28px' },
           h('table', { class: 'inner-table' }, h('thead', {}, h('tr', {}, ['Package', 'State', 'Added', ''].map((x) => h('th', {}, x)))), h('tbody', {}, packageRows(p))))));
+        const info = (tab, rows) => h('tr', { class: 'ai-info', 'data-pane': tab }, h('td', { colspan: 4 }, h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))));
+        const c = p.compat || {};
+        trs.push(info('overview', [['Status', p.enabled ? 'On' : 'Off'], ['Type', CL.adapterLabel(p.adapter)], ['Models on', `${(p.models || []).filter((m) => m.enabled).length} of ${(p.models || []).length}`], ['Visibility', p.hidden ? 'Hidden' : 'Shown']]));
+        trs.push(info('connection', CL.isCompat(p) ? [['Base URL', c.base_url || 'Not set'], ['Authentication', c.auth_scheme === 'header' ? `Header ${c.auth_header}` : 'Bearer token'], ['Models endpoint', c.models_path || 'None']] : [['Connection', 'Handled by the provider’s own adapter. Use Edit to change its settings.']]));
+        if (!(p.models || []).length) trs.push(info('models', [['Models', 'None yet. Use + Model to add one.']]));
+        if (!(p.packages || []).length) trs.push(info('packages', [['Packages', 'No packages for this provider.']]));
+        bodies.push(h('tbody', { hidden: p.provider !== picked }, trs));
       }
+      const tabs = h('div', { class: 'seg', role: 'group', 'aria-label': 'Provider sections' }, [['overview', 'Overview'], ['models', 'Models'], ['connection', 'Connection'], ['packages', 'Packages']].map(([v, l]) => h('button', { type: 'button', class: v === ptab ? 'on' : '', 'data-ptab': v, onclick: () => { ptab = v; draw(); } }, l)));
       main.replaceChildren(h('div', { class: 'toolbar' }, h('h2', {}, 'API Configuration — Meta Generator'), h('button', { class: 'btn', id: 'ai-restore-defaults', onclick: restoreDefaults, title: 'Add back missing original default providers and models; existing ones are not changed' }, 'Restore Default Providers'), h('button', { class: 'btn', id: 'ai-import-models', onclick: () => importModal(null), title: 'Fetch model IDs from an OpenAI-compatible provider and add them' }, 'Import models'), h('button', { class: 'btn primary', id: 'ai-add-provider', onclick: () => providerModal(null) }, '+ Add provider')),
         h('p', { class: 'hint' }, 'This is the catalogue the app uses: the providers, their models, and which of them are on. The app reads it when it starts and on every heartbeat; a switched-off provider or model is hidden and skipped during generation. Each provider is Built-in (part of the app), OpenAI-Compatible (the app’s generic runtime; no package, only settings stored here) or a Downloaded Package (users download it from Settings → API Manager → Providers). Adobe Tracker’s Apify keys are not part of this page.'),
-        h('div', { class: 'tablewrap' }, h('table', { id: 'ai-rows' }, h('thead', {}, h('tr', {}, ['Provider / model', 'Level', 'Available', ''].map((x) => h('th', {}, x)))), h('tbody', {}, trs))),
+        h('div', { class: 'ai-split' }, side, h('div', { class: 'ai-detail' }, tabs, h('div', { class: 'tablewrap' }, h('table', { id: 'ai-rows', 'data-tab': ptab }, bodies)))),
         removedPanel(), jobsPanel());
     }
     draw();
   }
 
   // ------------------------------------------------------------ app version
-  // ---------------------------------------------------------------- API Provider Announcements (v1.0.0 Part 8A, migration 0029)
-  // Admin-managed notices about an AI API provider, shown to users in Settings -> API -> Options -> Provider. Linked to the provider's STABLE key
-  // (never its display name). Created as a draft; only the Publish button makes it visible. Every action is a database function that checks the
-  // admin list itself. All text is rendered with textContent; the optional thumbnail is re-encoded here to a small data: image (no remote URL).
-  const ANN_IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
-  function annThumb(file) {
-    return new Promise((resolve, reject) => {
-      if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error('Choose a PNG, JPEG or WebP image.'));
-      if (file.size > 5 * 1024 * 1024) return reject(new Error('That image file is too large (max 5 MB).'));
-      const fr = new FileReader();
-      fr.onerror = () => reject(new Error('Could not read the image.'));
-      fr.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('That file is not a readable image.'));
-        img.onload = () => {
-          const k = Math.min(1, 128 / Math.max(img.width, img.height, 1));
-          const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          let out = c.toDataURL('image/webp', 0.82);
-          if (!/^data:image\/webp/.test(out)) out = c.toDataURL('image/jpeg', 0.82);
-          if (!ANN_IMG_RE.test(out) || out.length > 60000) return reject(new Error('The thumbnail is still too big after shrinking. Try a simpler image.'));
-          resolve(out);
-        };
-        img.src = String(fr.result);
-      };
-      fr.readAsDataURL(file);
-    });
-  }
-  async function pageApiAnn(main) {
-    let data;
-    try { data = await rpc('admin_list_api_provider_announcements'); }
-    catch (e) { main.replaceChildren(h('div', { class: 'toolbar' }, h('h2', {}, 'API Provider Announcements')), h('p', { class: 'warn', id: 'apiann-needs-0029' }, 'Not available on this server yet (apply migration 0029_api_provider_announcements.sql). ' + e.message)); return; }
-    let query = '', filter = 'all';
-    const providers = data.providers || [];
-    function modalFor(u) {
-      let image = u && u.image_data && ANN_IMG_RE.test(u.image_data) ? u.image_data : null;
-      const sel = h('select', { id: 'apiann-provider' });
-      const opts = providers.slice();
-      if (u && !opts.some((p) => p.provider === u.provider_key)) opts.unshift({ provider: u.provider_key, title: u.provider_title + ' (removed)' });
-      for (const p of opts) sel.append(h('option', { value: p.provider }, `${p.title} (${p.provider})`));
-      if (u) sel.value = u.provider_key;
-      const title = h('input', { type: 'text', id: 'apiann-title', maxlength: '80', placeholder: 'New model available', value: u ? u.title : '' });
-      const desc = h('textarea', { id: 'apiann-desc', maxlength: '400', placeholder: 'One or two sentences users will read. Plain text only.' }, u ? u.description : '');
-      const preview = h('div', { class: 'ann-preview', id: 'apiann-preview' });
-      const drawPreview = () => preview.replaceChildren(image ? h('img', { class: 'ann-thumb', src: image, alt: '' }) : h('span', { class: 'hint' }, 'No image'));
-      drawPreview();
-      const file = h('input', { type: 'file', id: 'apiann-image', accept: 'image/png,image/jpeg,image/webp' });
-      file.addEventListener('change', async () => {
-        const f = file.files && file.files[0]; if (!f) return;
-        try { image = await annThumb(f); drawPreview(); } catch (e) { toast(e.message, true); file.value = ''; }
-      });
-      modal(u ? 'Edit announcement' : 'New announcement', h('div', {},
-        h('div', { class: 'field' }, h('label', {}, 'Provider'), sel),
-        h('div', { class: 'field' }, h('label', {}, 'Title (max 80 characters)'), title),
-        h('div', { class: 'field' }, h('label', {}, 'Short description (max 400 characters)'), desc),
-        h('div', { class: 'field' }, h('label', {}, 'Thumbnail (optional; PNG, JPEG or WebP, shrunk to 128 px and stored inside the announcement)'), file,
-          h('div', { class: 'row', style: 'margin-top:6px' }, preview, h('button', { class: 'btn small', type: 'button', id: 'apiann-image-clear', onclick: () => { image = null; file.value = ''; drawPreview(); } }, 'Remove image'))),
-        h('p', { class: 'hint' }, 'Saving never publishes. A new announcement is a draft until you press Publish.')),
-      [{ label: 'Cancel', run: (c) => c() }, { label: 'Save', cls: 'primary', run: async (c) => {
-        if (!sel.value) { toast('Choose the provider', true); return true; }
-        if (!title.value.trim()) { toast('Write the title first', true); return true; }
-        await act(() => rpc('admin_upsert_api_provider_announcement', { p_id: u ? u.id : null, p_provider_key: sel.value, p_title: title.value.trim(), p_description: desc.value.trim(),
-          p_image_data: image, p_expected_updated_at: u ? u.updated_at : null }), 'Announcement saved');
-        c(); go('apiann'); } }]);
-    }
-    const list = h('div', { id: 'apiann-list' });
-    function draw() {
-      const q = query.trim().toLowerCase();
-      const rows = (data.announcements || []).filter((a) => (filter === 'all' || a.status === (filter === 'published' ? 'published' : 'draft'))
-        && (!q || `${a.title} ${a.description} ${a.provider_key} ${a.provider_title}`.toLowerCase().includes(q)));
-      if (!rows.length) { list.replaceChildren(h('p', { class: 'hint', id: 'apiann-empty' }, (data.announcements || []).length ? 'No announcement matches.' : 'No announcements yet.')); return; }
-      list.replaceChildren(h('div', { class: 'tablewrap' }, h('table', { id: 'apiann-table' }, h('thead', {}, h('tr', {}, ['', 'Announcement', 'Provider', 'State', 'Users read / dismissed', 'Updated', 'Actions'].map((x) => h('th', {}, x)))),
-        h('tbody', {}, rows.map((a) => h('tr', { 'data-apiann': a.id, 'data-status': a.status },
-          h('td', {}, a.image_data && ANN_IMG_RE.test(a.image_data) ? h('img', { class: 'ann-thumb', src: a.image_data, alt: '' }) : null),
-          h('td', {}, h('b', {}, a.title), a.description ? h('div', { class: 'hint', style: 'margin:2px 0 0' }, a.description) : null),
-          h('td', {}, a.provider_title, ' ', h('code', {}, a.provider_key), a.provider_archived ? h('span', { class: 'badge suspended', style: 'margin-left:6px' }, 'Provider removed') : null),
-          h('td', {}, h('span', { class: 'badge' + (a.status === 'published' ? ' ok' : '') }, a.status === 'published' ? 'Published' : 'Unpublished')),
-          h('td', {}, `${num(a.read_count)} / ${num(a.dismissed_count)}`), h('td', {}, fmtShort(a.updated_at)),
-          h('td', { class: 'actions' },
-            h('button', { class: 'btn small', 'data-act': 'edit', type: 'button', onclick: () => modalFor(a) }, 'Edit'),
-            a.status === 'draft' ? h('button', { class: 'btn small primary', 'data-act': 'publish', type: 'button', disabled: a.provider_archived, title: a.provider_archived ? 'Restore the provider first' : 'Users will see it', onclick: async () => { await act(() => rpc('admin_set_api_provider_announcement_status', { p_id: a.id, p_status: 'published', p_expected_updated_at: a.updated_at }), 'Published: users can now see it'); go('apiann'); } }, 'Publish') : null,
-            a.status === 'published' ? h('button', { class: 'btn small', 'data-act': 'unpublish', type: 'button', onclick: async () => { await act(() => rpc('admin_set_api_provider_announcement_status', { p_id: a.id, p_status: 'draft', p_expected_updated_at: a.updated_at }), 'Hidden from users'); go('apiann'); } }, 'Unpublish') : null,
-            h('button', { class: 'btn small danger', 'data-act': 'delete', type: 'button', onclick: () => confirmBox('Delete announcement', 'Only this announcement (and users’ read marks for it) is deleted. Providers, models and keys are not touched.', 'Delete',
-              async () => { await act(() => rpc('admin_delete_api_provider_announcement', { p_id: a.id }), 'Announcement deleted'); go('apiann'); }) }, 'Delete'))))))));
-    }
-    const search = h('input', { id: 'apiann-search', class: 'input', placeholder: 'Search title, text or provider', style: 'max-width:260px', oninput: (e) => { query = e.target.value; draw(); } });
-    const chips = h('div', { class: 'row', style: 'gap:6px' });
-    const drawChips = () => chips.replaceChildren(...[['all', 'All'], ['published', 'Published'], ['draft', 'Unpublished']].map(([k, l]) =>
-      h('button', { class: 'chip' + (filter === k ? ' on' : ''), type: 'button', 'data-filter': k, onclick: () => { filter = k; drawChips(); draw(); } }, l)));
-    drawChips(); draw();
-    main.replaceChildren(
-      h('div', { class: 'toolbar' }, h('h2', {}, 'API Provider Announcements'), search, h('button', { class: 'btn small', id: 'btn-apiann-refresh', onclick: () => go('apiann') }, 'Refresh'),
-        h('button', { class: 'btn primary small', id: 'btn-apiann-new', type: 'button', onclick: () => modalFor(null) }, 'New announcement')),
-      h('p', { class: 'hint' }, 'Notices about an AI API provider. Users see published ones on that provider’s card in Settings → API → Options → Provider, with a NEW marker until they read or dismiss it. A provider that is removed in API Configuration hides its announcements automatically.'),
-      chips, list);
-  }
-
   async function pageVersion(main) {
     const list = await rpc('admin_list_versions');
+    const cur = list.find((v) => v.is_latest) || null;
+    const badges = (v) => h('span', { class: 'badges' },
+      v.is_latest ? h('span', { class: 'badge premium' }, 'Latest') : null,
+      h('span', { class: 'badge' + (v.is_active ? ' ok' : ' suspended'), title: v.is_active ? 'Apps on this version keep running' : 'Apps on this version are forced to update' }, v.is_active ? 'Active' : 'Inactive'));
+    const lines = (t) => (t || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const notes = (title, t) => (lines(t).length ? h('div', { class: 'rel-col' }, h('h4', {}, title), h('ul', {}, lines(t).map((x) => h('li', {}, x)))) : null);
+    const current = h('section', { class: 'card', id: 'ver-current' },
+      cur ? [h('div', { class: 'card-head' }, h('div', { class: 'ver-big' }, h('span', { class: 'ver-no', id: 'ver-current-no' }, cur.version), badges(cur)),
+          h('button', { class: 'btn small', 'data-act': 'edit-current', onclick: () => versionModal(cur) }, 'Edit')),
+        h('p', { class: 'hint' }, 'Released ' + fmtDay(cur.released_at) + (cur.download_url ? '' : ' · no download link')),
+        cur.update_title ? h('p', { class: 'rel-title' }, cur.update_title) : null,
+        h('div', { class: 'rel-cols' }, notes('New features', cur.features), notes('Bug fixes', cur.bugfixes)),
+        !cur.update_title && !lines(cur.features).length && !lines(cur.bugfixes).length ? h('p', { class: 'hint' }, 'No release notes yet.') : null]
+      : [h('h3', {}, 'Current version'), h('p', { class: 'empty' }, 'No version is marked Latest yet. Add one: apps use it to tell users to update.')]);
     const rows = h('tbody', { id: 'ver-rows' }, list.map((v) => h('tr', { 'data-version': v.version },
-      h('td', {}, v.version),
-      h('td', {},
-        v.is_active ? h('span', { class: 'dot on' }) : h('span', { class: 'dot' }),
-        v.is_active ? 'Active' : 'Inactive',
-        v.is_latest ? h('span', { class: 'badge premium', style: 'margin-left:6px' }, 'Latest') : null),
-      h('td', {}, fmtDay(v.released_at)),
-      h('td', { style: 'white-space:normal;max-width:280px' }, v.update_title || '—'),
+      h('td', {}, h('strong', {}, v.version)), h('td', {}, badges(v)), h('td', { class: 'hint' }, fmtDay(v.released_at)),
+      h('td', { style: 'white-space:normal;max-width:320px' }, v.update_title || '—'),
       h('td', { class: 'actions' },
         h('button', { class: 'btn small', 'data-act': 'edit', onclick: () => versionModal(v) }, 'Edit'),
         h('button', { class: 'btn small' + (v.is_active ? ' danger' : ''), 'data-act': 'toggle', onclick: async () => {
@@ -2216,13 +1292,13 @@
         } }, v.is_active ? 'Deactivate' : 'Activate'),
         v.is_latest ? null : h('button', { class: 'btn small danger', 'data-act': 'delete', onclick: () => deleteVersionModal(v) }, 'Delete')))));
     main.replaceChildren(
-      h('div', { class: 'toolbar' }, h('h2', {}, 'App version'),
-        h('button', { class: 'btn primary', id: 'btn-new-version', onclick: () => versionModal(null) }, 'New version')),
-      h('p', { class: 'hint' },
-        'Only one version can be Latest, and Latest is always Active. MetaZone checks its own version against this list on every heartbeat and before every generation batch: Active keeps running, Inactive is forced to update — no “Later”.'),
-      h('div', { class: 'tablewrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Version', 'Status', 'Released', 'Update title', 'Actions'].map((x) => h('th', {}, x)))),
-        rows)));
+      h('div', { class: 'page-head' }, h('div', {}, h('h2', {}, 'App version'),
+        h('p', { class: 'hint page-sub' }, 'One version is Latest and always Active. MetaZone checks its version on every heartbeat and before every batch: Active keeps running, Inactive is forced to update, with no “Later”.')),
+        h('div', { class: 'ph-actions' }, h('button', { class: 'btn primary', id: 'btn-new-version', onclick: () => versionModal(null) }, 'Add version'))),
+      current,
+      h('section', { class: 'card flush', id: 'ver-all' }, h('h3', {}, 'All versions'),
+        h('div', { class: 'tablewrap' }, h('table', {},
+          h('thead', {}, h('tr', {}, ['Version', 'Status', 'Released', 'Update title', ''].map((x) => h('th', {}, x)))), rows))));
   }
   // Delete version: removes the version-control ROW only. The installer file at its download URL (Google Drive, GitHub, ...) is never touched.
   // The server refuses the Latest version, and a version people still run needs an explicit second confirmation (they would be told to update).
@@ -2250,7 +1326,7 @@
     const features = h('textarea', { id: 'ver-features', placeholder: 'New features (one per line)' }, v ? (v.features || '') : '');
     const bugfixes = h('textarea', { id: 'ver-bugfixes', placeholder: 'Bug fixes (one per line)' }, v ? (v.bugfixes || '') : '');
     const notes = h('input', { type: 'text', id: 'ver-notes', placeholder: 'Internal notes (optional)', value: v ? (v.notes || '') : '' });
-    modal(v ? `Edit ${v.version}` : 'New version', h('div', {},
+    modal(v ? `Edit ${v.version}` : 'Add version', h('div', {},
       h('div', { class: 'field' }, h('label', {}, 'Version'), version),
       h('div', { class: 'row' }, h('label', {}, active, ' Active'), h('label', {}, latest, ' Latest')),
       h('div', { class: 'field' }, h('label', {}, 'Download URL'), url,

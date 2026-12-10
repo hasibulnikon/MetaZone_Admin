@@ -58,6 +58,8 @@ window.supabase = { createClient: () => ({
     await page.route('**/vendor/supabase.js', (r) => r.fulfill({ contentType: 'text/javascript', body: STUB }));
     await page.addInitScript((d) => { window.__STUB__ = d; }, flags || {});
     await page.goto(url); await page.waitForSelector('.nav button[data-tab="ai"]'); await page.click('.nav button[data-tab="ai"]'); await page.waitForSelector('#ai-removed');
+      // V8 Part 13: the page shows one provider and one tab at a time; these catalogue checks reveal every row.
+      await page.addStyleTag({ content: '#ai-rows tbody[hidden]{display:table-row-group!important}#ai-rows tr[data-model],#ai-rows tr.pkgs{display:table-row!important}' });
     const calls = () => page.evaluate(() => window.__calls.map((c) => c.name));
     const count = async (n) => (await calls()).filter((x) => x === n).length;
     const dlg = page.locator('.overlay[role="dialog"]');

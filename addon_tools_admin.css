@@ -25,3 +25,7 @@ td.at-wrap { white-space:normal; min-width:190px; } td.at-wrap button { margin-b
 .at-msg { white-space:pre-wrap; overflow-wrap:anywhere; }
 tr[data-focus="1"] { background:var(--warning-soft); }
 .nav button .nav-badge { margin-left:auto; }
+/* Part 9: delete tool */
+.at-danger { border-color:rgba(240,114,117,.4); }
+.at-paths { margin:var(--sp-2) 0 0; padding-left:18px; max-height:220px; overflow:auto; } .at-paths li { overflow-wrap:anywhere; margin:2px 0; }
+.at-row .actions { white-space:nowrap; }

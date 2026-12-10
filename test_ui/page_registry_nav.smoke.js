@@ -20,7 +20,7 @@ const P = (k, label, o) => ({ page_key: k, label, kind: 'page', enabled: true, l
 const PAGES = [P('dashboard', 'Home', { locked: true, protected: true }), P('meta', 'Meta'), P('tracker', 'Tracker'), P('appearance', 'Settings', { locked: true, protected: true }), P('converter_image', 'Img', { kind: 'addon' })];
 const PL = [{ page_key: 'dashboard', nav_visible: true, core: true, protected: true }, { page_key: 'meta', nav_visible: true, core: true, protected: false },
   { page_key: 'tracker', nav_visible: false, core: false, protected: false }, { page_key: 'appearance', nav_visible: true, core: true, protected: true }];
-const base = (extra) => ({ rpc: { admin_overview: { data: {} }, admin_list_pages: { data: PAGES }, admin_list_control_audit: { data: [] }, get_my_dashboard_shortcuts: { data: { shortcuts: ['dashboard', 'appearance'] } },
+const base = (extra) => ({ rpc: { admin_overview: { data: {} }, admin_list_pages: { data: PAGES }, admin_list_control_audit: { data: [] },
   admin_list_page_placement: { data: PL }, ...extra } });
 const SC = {
   normal: base({ admin_set_page_nav_visible: { fn: 'nav' }, admin_register_page: { fn: 'reg' } }),

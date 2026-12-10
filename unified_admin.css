@@ -3,7 +3,7 @@
 .uf-stack { display:flex; flex-direction:column; gap:var(--sp-4); }
 .uf-note { margin:var(--sp-2) 0 0; font-size:var(--fs-sm); } .uf-note.hint { color:var(--text-faint); } .uf-note.warn { color:var(--warning); }
 .uf-kvs { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:var(--sp-3); margin:var(--sp-2) 0; }
-.uf-kv { display:flex; flex-direction:column; min-width:0; } .uf-kv span { color:var(--text-faint); font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.05em; }
+.uf-kv { display:flex; flex-direction:column; min-width:0; } .uf-kv span { color:var(--text-faint); font-size:var(--fs-sm); }
 .uf-kv b { font-weight:620; overflow-wrap:anywhere; }
 .uf-count { margin-left:6px; padding:0 7px; }
 .uf-banner { border-color:rgba(227,174,69,.45); background:var(--warning-soft); }
