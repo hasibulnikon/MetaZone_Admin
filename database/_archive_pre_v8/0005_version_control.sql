@@ -1,6 +1,3 @@
--- MetaZone V8 clean migration list. Copied unchanged.
--- Built from old migration 0005. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
-
 -- Version lifecycle: extends the existing app_versions/"latest version" system
 -- with an explicit active/inactive state, so the admin can retire a shipped
 -- version and have the SERVER refuse to authorize it. get_latest_version(),

@@ -1,3 +1,6 @@
+-- MetaZone V8 clean migration list. Copied unchanged.
+-- Built from old migration 0008. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
+
 -- MetaZone v0.9.9.5.2 / migration 0008
 --   1. profiles.nickname              -- admin-only display name, NOT an identity (auth.users / profiles.email untouched)
 --   2. admin_set_nickname()           -- set / edit / clear

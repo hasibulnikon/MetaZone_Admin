@@ -1,6 +1,3 @@
--- MetaZone V8 clean migration list. Copied unchanged.
--- Built from old migration 0002. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
-
 -- MetaZone v0.9.9.2 -- 0002: Premium payment info (bKash number, price, instructions) managed from the Admin app.
 -- Run AFTER 0001. Safe to run once; CREATE OR REPLACE keeps the existing privileges on me() / admin_set_config().
 --

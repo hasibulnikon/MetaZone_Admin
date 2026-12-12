@@ -605,7 +605,7 @@
     // Left menu = PLACEMENT only: hiding a page here does not disable it (the Global Switch does that).
     const navCell = (p) => {
       if (p.kind !== 'page') return '—';
-      if (placement === null) return h('span', { class: 'hint', 'data-state': 'missing', title: 'Apply migration 0016 first' }, 'needs 0016');
+      if (placement === null) return h('span', { class: 'hint', 'data-state': 'missing', title: 'Apply migration 0013 first' }, 'needs 0013');
       const pl = placement[p.page_key];
       if (!pl) return '—';
       if (isProt(p) || pl.protected) return h('span', { class: 'hint' }, 'Always shown');
@@ -653,7 +653,7 @@
     try {
       const rowsA = await rpc('admin_list_control_audit', { p_limit: 30 });
       box.replaceChildren(rowsA.length ? h('ul', { class: 'checks' }, rowsA.map((a) => h('li', {}, h('span', { class: 'hint' }, fmtShort(a.at) + ' '), PAGES.auditLine(a)))) : h('p', { class: 'hint' }, 'No changes recorded yet.'));
-    } catch (e) { box.replaceChildren(h('p', { class: 'hint' }, 'Could not load recent changes (apply migration 0013).')); }
+    } catch (e) { box.replaceChildren(h('p', { class: 'hint' }, 'Could not load recent changes (apply migration 0011).')); }
   }
   async function userPagesPanel(u) {   // the Pages tab of the Manage drawer: the only place for per-user exceptions (D16)
     const body = h('div', { id: 'user-pages' });
@@ -1193,7 +1193,7 @@
       const search = h('input', { id: 'ai-rm-search', class: 'input', placeholder: 'Search name, key or model ID', value: rmQuery, style: 'max-width:260px', oninput: (e) => { rmQuery = e.target.value; drawBody(); } });
       const empty = (t) => h('p', { class: 'hint', id: 'ai-rm-empty' }, t);
       function drawBody() {
-        if (!archiveReady) return body.replaceChildren(h('p', { class: 'warn', id: 'ai-rm-needs-0026' }, 'The server does not have migration 0026 yet, so removed items cannot be listed. Remove buttons are switched off until it is applied.'));
+        if (!archiveReady) return body.replaceChildren(h('p', { class: 'warn', id: 'ai-rm-needs-0026' }, 'The server does not have migration 0019 yet, so removed items cannot be listed. Remove buttons are switched off until it is applied.'));
         if (rmTab === 'providers') {
           const rows = PL.filterRemoved(removed.providers, rmQuery);
           body.replaceChildren(rows.length ? h('div', { class: 'tablewrap' }, h('table', { id: 'ai-removed-providers' }, h('thead', {}, h('tr', {}, ['Provider', 'Key', 'Models kept', 'Original status', 'Removed', ''].map((x) => h('th', {}, x)))),
@@ -1237,14 +1237,14 @@
             CL.isCompat(p) ? h('button', { class: 'btn small primary', 'data-act': 'import-models', title: 'Fetch this provider’s model list and add models to the catalogue', onclick: () => importModal(p) }, 'Import models')
               : p.adapter === 'package' ? h('button', { class: 'btn small', 'data-act': 'upload', onclick: () => uploadModal(p) }, 'Upload package') : null,
             (() => { const why = PL.forceProviderBlocked(p); return h('button', { class: 'btn small danger', 'data-act': 'force-provider', disabled: !!why, title: why || 'Push the published package to every device now', onclick: () => forceModal('provider', p) }, 'Force Update'); })(),
-            h('button', { class: 'btn small danger', 'data-act': 'delete', disabled: !archiveReady, title: archiveReady ? 'Move to Removed Providers & Models (restorable at any time)' : 'Needs migration 0026 (Removed Providers & Models)',
+            h('button', { class: 'btn small danger', 'data-act': 'delete', disabled: !archiveReady, title: archiveReady ? 'Move to Removed Providers & Models (restorable at any time)' : 'Needs migration 0019 (Removed Providers & Models)',
               onclick: () => confirmBox(`Remove ${p.provider}?`, 'It is moved to Removed Providers & Models, with all its models, settings and packages kept. Users no longer see it. Nothing is deleted: you can restore it at any time. Saved keys stay on users’ computers.', 'Remove', async () => {
                 const r = await act(() => rpc('admin_archive_ai_provider', { p_key: p.provider }), 'Provider moved to Removed Providers & Models'); list = r.catalog || list; if (r.removed) removed = r.removed; draw(); }) }, 'Remove'))));
         for (const m of p.models || []) trs.push(h('tr', { 'data-provider': p.provider, 'data-model': m.id },
           h('td', { style: 'padding-left:28px' }, m.label, ' ', h('code', {}, m.id), CL.isCompat(p) && m.text_only ? h('span', { class: 'badge', style: 'margin-left:6px', title: 'Never sent images' }, 'Text only') : null), h('td', {}, 'Model'),
           h('td', {}, p.enabled ? h('button', { class: 'btn small' + (m.enabled ? '' : ' danger'), onclick: () => reload(() => rpc('admin_set_ai_model_enabled', { p_provider: p.provider, p_model: m.id, p_enabled: !m.enabled }), `${m.id} turned ${m.enabled ? 'off' : 'on'}`) }, m.enabled ? 'On' : 'Off') : h('span', { class: 'hint' }, 'Provider off')),
           h('td', { class: 'actions' }, h('button', { class: 'btn small', 'data-act': 'editmodel', onclick: () => modelModal(p, m) }, 'Edit'), h('button', { class: 'btn small danger', 'data-act': 'force-model', title: 'Push this model definition to every device now', onclick: () => forceModal('model', p, m) }, 'Force Update'),
-            h('button', { class: 'btn small danger', 'data-act': 'delmodel', disabled: !archiveReady, title: archiveReady ? 'Move to Removed Providers & Models (restorable at any time)' : 'Needs migration 0026 (Removed Providers & Models)',
+            h('button', { class: 'btn small danger', 'data-act': 'delmodel', disabled: !archiveReady, title: archiveReady ? 'Move to Removed Providers & Models (restorable at any time)' : 'Needs migration 0019 (Removed Providers & Models)',
               onclick: () => confirmBox(`Remove model ${m.id}?`, `Users can no longer choose it. It is moved to Removed Providers & Models, with its settings kept, and ${p.provider} stays as it is. You can restore it at any time.`, 'Remove', () => reload(() => rpc('admin_archive_ai_model', { p_provider: p.provider, p_model: m.id }), 'Model moved to Removed Providers & Models')) }, 'Remove'))));
         if ((p.packages || []).length) trs.push(h('tr', { 'data-provider': p.provider, class: 'pkgs' }, h('td', { colspan: 4, style: 'padding-left:28px' },
           h('table', { class: 'inner-table' }, h('thead', {}, h('tr', {}, ['Package', 'State', 'Added', ''].map((x) => h('th', {}, x)))), h('tbody', {}, packageRows(p))))));

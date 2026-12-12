@@ -39,3 +39,4 @@ tr.uf-open > td { background:var(--bg-raised); }
 .uf-switch { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-4); padding:var(--sp-3) 0; border-bottom:1px solid var(--border-soft); cursor:pointer; }
 .uf-switch span { display:flex; flex-direction:column; } .uf-switch small { color:var(--text-faint); }
 .uf-msg { white-space:pre-wrap; max-width:320px; }
+.uf-approve-list { margin:var(--sp-2) 0; padding-left:18px; max-height:220px; overflow:auto; } .uf-approve-list li { overflow-wrap:anywhere; }

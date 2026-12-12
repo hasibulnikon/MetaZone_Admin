@@ -262,7 +262,7 @@
   function describeRpcError(m) {
     const s = String(m || '');
     if (isStaleError(s)) return { kind: 'stale', text: 'Someone else changed this tool. The list was reloaded: check it and try again.' };
-    if (isMissingRpcError(s)) return { kind: 'missing', text: 'The Addon Tools database functions are not installed on this server (migration 0032 is missing).' };
+    if (isMissingRpcError(s)) return { kind: 'missing', text: 'The Addon Tools database functions are not installed on this server (migration 0022 is missing).' };
     if (isForbiddenError(s)) return { kind: 'forbidden', text: 'This account is not an administrator.' };
     return { kind: 'other', text: s || 'The server refused the request.' };
   }
@@ -301,6 +301,7 @@
     tool_id_mismatch: 'The id inside tool.json is not the tool you selected. Nothing was uploaded.',
     record_invalid: 'The release record could not be built. Nothing was uploaded.',
     package_exists: 'A package for this exact version already exists in storage. Publish a higher version (a stored package is never overwritten).',
+    stale_package: 'A leftover file from an earlier upload is in storage, but no release uses it (for example after the database was reset). Nothing was overwritten or deleted. Remove the leftover file, then upload again.',
     storage_forbidden: 'Storage refused the upload for this account.',
     storage_failed: 'Storage failed. Nothing was registered.', storage_unavailable: 'Storage did not answer. Nothing was registered.', storage_unexpected: 'Storage answered unexpectedly. Check before retrying.',
     register_rejected: 'The database refused the release. The uploaded package is NOT registered.',
@@ -327,6 +328,7 @@
       uncertain: b.registration_state === 'uncertain' || code === 'register_unavailable' || code === 'register_unexpected',
       orphan: st && st.uploaded === true && st.registered !== true ? { path: String(st.path || ''), registered: st.registered } : null,
       canRecover: !!(st && st.uploaded === true && st.registered === false && code !== 'register_unavailable' && code !== 'register_unexpected'),
+      stale: code === 'stale_package' && !!(st && st.uploaded === true && st.registered === false && st.path),     // Part 9: leftover file, no release uses it -> recoverable
     };
   }
   function warningText(w) { if (typeof w === 'string') return w; if (isObj(w)) return String(w.message || w.code || JSON.stringify(w)).slice(0, 300); return String(w); }
@@ -421,10 +423,76 @@
     return { error: false, text: `${toolName} deleted. ${r.removed || 0} file${r.removed === 1 ? '' : 's'} removed` + (r.gone ? `, ${r.gone} already gone.` : '.') };
   }
 
+  // ------------------------------------------------------------------ Part 9 (v1.0.2): leftover files in the addon-tools bucket
+  // SQL resets never touch Storage, so files can stay behind that no release row points to. Pure helpers only: the Storage calls are injected (`list`).
+  // Rules: a file is a "leftover" only when NO release of the freshly read registry has that exact storage_path; files younger than LEFTOVER_MIN_AGE_MS (or of
+  // unknown age) are shown but never offered (a publish may be between its upload and its registration); an incomplete listing offers nothing.
+  const LEFTOVER_MIN_AGE_MS = 10 * 60 * 1000;
+  const LEFTOVER_MAX_FILES = 2000;
+  const LEFTOVER_PAGE = 100;
+  const LEFTOVER_MAX_DEPTH = 4;
+  function registeredPaths(tools) {
+    const set = new Set();
+    for (const t of Array.isArray(tools) ? tools : []) for (const r of (isObj(t) && Array.isArray(t.releases) ? t.releases : [])) if (isObj(r) && typeof r.storage_path === 'string' && r.storage_path) set.add(r.storage_path);
+    return set;
+  }
+  // list(dir, {limit, offset}) -> {data, error}   (supabase-js storage.from(bucket).list). Folders have id == null; hidden names (".emptyFolderPlaceholder") are skipped.
+  async function listBucketFiles(list, opts) {
+    const o = opts || {}; const maxFiles = o.maxFiles || LEFTOVER_MAX_FILES; const page = o.page || LEFTOVER_PAGE;
+    const files = []; const queue = [{ dir: '', depth: 0 }]; let truncated = false;
+    while (queue.length) {
+      const { dir, depth } = queue.shift();
+      for (let offset = 0; ; offset += page) {
+        let r;
+        try { r = await list(dir, { limit: page, offset, sortBy: { column: 'name', order: 'asc' } }); }
+        catch (e) { return { ok: false, files: [], truncated: false, error: String((e && e.message) || e) }; }
+        if (!isObj(r) || r.error || !Array.isArray(r.data)) return { ok: false, files: [], truncated: false, error: r && r.error && r.error.message ? String(r.error.message) : 'Storage answered unexpectedly.' };
+        for (const x of r.data) {
+          if (!isObj(x) || typeof x.name !== 'string' || !x.name || x.name.startsWith('.')) continue;
+          const full = dir ? dir + '/' + x.name : x.name;
+          if (x.id == null) { if (depth + 1 < LEFTOVER_MAX_DEPTH) queue.push({ dir: full, depth: depth + 1 }); continue; }
+          if (files.length >= maxFiles) { truncated = true; continue; }
+          const meta = isObj(x.metadata) ? x.metadata : {};
+          files.push({ path: full, size: Number(meta.size) || 0, at: String(x.updated_at || x.created_at || '') });
+        }
+        if (r.data.length < page) break;
+      }
+    }
+    return { ok: true, files, truncated, error: '' };
+  }
+  function leftoverScan(files, registered, nowMs) {
+    const now = typeof nowMs === 'number' ? nowMs : Date.now(); const reg = registered instanceof Set ? registered : new Set();
+    const stale = []; let registeredCount = 0;
+    for (const f of files || []) {
+      if (reg.has(f.path)) { registeredCount++; continue; }
+      const t = Date.parse(f.at); const age = isFinite(t) ? now - t : null;
+      const parts = f.path.split('/');
+      stale.push({ path: f.path, size: f.size || 0, at: f.at || '', tool_id: parts[0] || '', version: parts.length === 3 ? parts[1] : '',
+        recent: age === null || age < LEFTOVER_MIN_AGE_MS, selectable: age !== null && age >= LEFTOVER_MIN_AGE_MS });
+    }
+    stale.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    return { stale, registeredCount, selectable: stale.filter((x) => x.selectable).length, recent: stale.filter((x) => !x.selectable).length };
+  }
+  // Deletion list: only paths the person ticked, that are in the scan as selectable, and that the registry read JUST NOW still does not reference.
+  function leftoverDeletion(selected, scan, registeredNow) {
+    const ok = new Set((scan && scan.stale ? scan.stale : []).filter((x) => x.selectable).map((x) => x.path)); const reg = registeredNow instanceof Set ? registeredNow : new Set();
+    const paths = []; const nowRegistered = [];
+    for (const p of Array.isArray(selected) ? selected : []) { if (!ok.has(p) || paths.includes(p) || nowRegistered.includes(p)) continue; if (reg.has(p)) nowRegistered.push(p); else paths.push(p); }
+    return { paths, nowRegistered };
+  }
+  function leftoverResultText(r) {
+    const failed = r.failed || []; const done = (r.removed || 0) + (r.gone || 0); const skipped = (r.nowRegistered || []).length;
+    const bits = [`${done} leftover file${done === 1 ? '' : 's'} removed` + (r.gone ? ` (${r.gone} already gone)` : '')];
+    if (skipped) bits.push(`${skipped} kept because a release uses ${skipped === 1 ? 'it' : 'them'} now`);
+    if (failed.length) bits.push(`${failed.length} could not be removed: ${failed.join(', ')}`);
+    return { error: failed.length > 0, text: bits.join('; ') + '.' };
+  }
+
   return { TOOL_ID_RE, VERSION_RE, LIMITS, EDGE_FUNCTION, parseVersion, compareVersions, validateToolDraft, upsertCall, validatePublishInput,
     toolStatus, publicationState, accessSummary, publishBlockers, currentRelease, releaseLabels, selectKind, setCurrentCall, revokeCall, stateCall, planCall, userAccessCall, developerImportCall, developerSettingsCall, requestStatus, developerRequestListCall, developerRequestDecisionCall, parseDeveloperRequests, parseDeveloperRequestSummary, developerRequestNotice, interpretDecision, parseDeveloperSettings, developerSettingsSummary, developerReason, developerImportBadge, parseDeveloperStates, parseDeveloperList, forceUpdateCall,
     isStaleError, isMissingRpcError, isForbiddenError, describeRpcError, confirmedRevision, parseTools,
     edgeUrl, callEdge, edgeJson, publishEdge, publishForm, describeEdgeFailure, describePublishSuccess, releaseMeta, planStates, planText, recoverRequest, describeKeyInfo, warningText,
     auditLine, filterAudit, fmtBytes, shortHash, sha256Hex, confirmMatches, updateKind, updateSummary,
-    DELETE_RPC, BUCKET, deleteFacts, deleteCall, parseDeleteResult, chunk, cleanupMessage };
+    DELETE_RPC, BUCKET, deleteFacts, deleteCall, parseDeleteResult, chunk, cleanupMessage,
+    LEFTOVER_MIN_AGE_MS, LEFTOVER_MAX_FILES, registeredPaths, listBucketFiles, leftoverScan, leftoverDeletion, leftoverResultText };
 });

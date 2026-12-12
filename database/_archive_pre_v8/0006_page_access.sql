@@ -1,6 +1,3 @@
--- MetaZone V8 clean migration list. Copied unchanged.
--- Built from old migration 0006. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
-
 -- MetaZone v0.9.9.4 -- 0006: per-page on/off switches, controlled from the Admin panel.
 -- Run AFTER 0001..0005. Run once. Purely additive: two new tables, six new functions, and ONE
 -- redefined function (reserve_generations) that is byte-for-byte 0005's body plus a single new check.
@@ -42,12 +39,12 @@ create table public.user_page_overrides (
 -- keys = the data-page values in frontend/pages/manifest.json (kept identical on purpose)
 insert into public.page_flags(page_key, label, enabled, locked, sort_order) values
   ('dashboard',  'Home / Dashboard',      true, true,  10),
-  ('meta',       'Generate (Metadata)',  true, false, 20),
-  ('prompt',     'Generate (Prompt)',    true, false, 30),
-  ('embed',      'Embed',                 true, false, 40),
-  ('p2p',        'Prompt Tool',          true, false, 50),
-  ('automation', 'Batch Generation',      true, false, 60),
-  ('tracker',    'Adobe Tracker',         true, false, 70),
+  ('meta',       'Meta Generation',       true, false, 20),
+  ('embed',      'Embed',                 true, false, 30),
+  ('prompt',     'Image to Prompt',       true, false, 40),
+  ('p2p',        'Prompt-to-Prompt',      true, false, 50),
+  ('automation', 'Batch',                 true, false, 60),
+  ('tracker',    'Tracker',               true, false, 70),
   ('settings',   'API Manager',           true, false, 80),
   ('appearance', 'Settings / Appearance', true, true,  90);
 

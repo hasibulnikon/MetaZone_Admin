@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const PAGES = require('../page_logic.js');
 const ROOT = process.env.MZ_ADMIN_ROOT || path.join(__dirname, '..');
-const sql16 = fs.readFileSync(path.join(ROOT, 'database', '0016_page_registry_and_nav.sql'), 'utf8').replace(/--[^\n]*/g, '');
+const sql16 = fs.readFileSync(path.join(ROOT, 'database', '0013_page_registry_and_nav.sql'), 'utf8').replace(/--[^\n]*/g, '');
 
 test('the nav call carries exactly the SQL parameter names', () => {
   assert.deepStrictEqual(PAGES.navVisibleCall('meta', 0), { fn: 'admin_set_page_nav_visible', args: { p_key: 'meta', p_visible: false } });

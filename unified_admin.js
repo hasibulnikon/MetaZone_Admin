@@ -43,7 +43,7 @@
     }
     function errorPanel(e, retry) {
       return h('div', { class: 'panel' }, h('h3', {}, e.kind === 'missing' ? 'Not installed on this server' : 'Could not load'), h('p', { class: 'warn' }, e.message),
-        e.kind === 'missing' ? note(e.hint || 'Apply migrations 0039-0046 (Unified Search) to this Supabase project, then reload.') : null, retry ? btn('Try again', retry) : null);
+        e.kind === 'missing' ? note(e.hint || 'Apply migrations 0029-0036 and 0042 (Unified Search) to this Supabase project, then reload.') : null, retry ? btn('Try again', retry) : null);
     }
     // Paints `fn()` into a fresh host; an older load can never paint into a newer screen.
     function paint(host, fn) {
@@ -343,12 +343,50 @@
         h('td', { class: 'uf-wrap' }, actionButtons(d, { open: true })))), 'uf-versions-table');
     }
 
+    // ---------------------------------------------------------------- approve all (0044): ONE server call for the candidates listed in the dialog
+    function approveAllDialog(rows, total) {
+      if (busy) { toast('Another change is still running.', true); return; }
+      const pv = L.approveAllPreview(rows, 20);
+      if (!pv.count) { toast('There are no candidates to approve.', true); return; }
+      const ta = h('textarea', { id: 'uf-note-input', maxlength: String(L.LIMITS.note), placeholder: 'Optional note (kept with each approved dataset)' });
+      modal('Approve all candidates', h('div', { id: 'uf-approve-all-dialog' },
+        h('p', {}, 'Approve ' + L.plural(pv.count, 'candidate') + '? Each one becomes the ACTIVE dataset of its contributor; the previous active version is archived and removed from the library in the same step. Users see the new data at once.'),
+        h('p', { class: 'hint' }, 'Candidates are approved oldest first. If two of them hold the same asset id, the older one is approved and the other is refused (it stays a candidate).'),
+        Number(total) > rows.length ? h('p', { class: 'warn' }, 'The queue lists ' + rows.length + ' of ' + num(total) + ' candidates. Only the ' + rows.length + ' listed here are approved.') : null,
+        h('ul', { class: 'uf-approve-list', id: 'uf-approve-list' }, pv.shown.map((x) => h('li', { 'data-dataset': x.id }, x.label))),
+        pv.more ? h('p', { class: 'hint' }, 'and ' + L.plural(pv.more, 'more candidate') + '.') : null,
+        h('div', { class: 'field' }, h('label', {}, 'Note'), ta)), [
+        { label: 'Cancel', run: (c) => c() },
+        { label: 'Approve ' + L.plural(pv.count, 'candidate'), cls: 'primary', run: async (c) => { c(); await runApproveAll(rows, ta.value); } }]);
+    }
+    async function runApproveAll(rows, noteText) {
+      if (busy) { toast('Another change is still running.', true); return; }
+      const a = L.approveAllArgs(rows, noteText);
+      if (!a.ok) { toast(a.error, true); return; }
+      busy = true; root.classList.add('uf-busy');
+      let out = null; let err = null;
+      try { out = L.approveAllOutcome(await call('admin_unified_dataset_approve_all', a.args), rows); }
+      catch (e) { err = e.kind === 'missing' ? L.APPROVE_ALL_MISSING : e.message; }
+      finally { busy = false; root.classList.remove('uf-busy'); await refreshPending(); if (root.isConnected) draw(); }   // queue, tab badge and nav badge come from the server again
+      if (err) { toast(err, true); return; }
+      if (!out.failed.length) { toast(out.text, out.level !== 'ok'); return; }
+      toast(out.text, true);
+      modal('Approve all: result', h('div', { id: 'uf-approve-all-result' }, h('p', {}, out.text),
+        h('p', { class: 'hint' }, 'A candidate that failed was not changed: it is still a candidate and the previous active version of its contributor is still active.'),
+        tbl(['Contributor', 'Version', 'Why it was not approved'], out.failed.map((f) => h('tr', { 'data-dataset': f.id, 'data-code': f.code },
+          h('td', {}, f.creatorId ? nameOf(f.name, f.creatorId) : f.name), h('td', {}, f.version == null ? '—' : 'v' + f.version), h('td', { class: 'uf-wrap' }, f.reason)))),
+        ...out.failed.filter((f) => f.code === 'collision' && f.assets).map((f) => h('div', {}, h('p', { class: 'uf-note' }, h('b', {}, f.name)), collisionList(f.assets, f.count)))),
+        [{ label: 'Close', run: (c) => c() }]);
+    }
+
     // ---------------------------------------------------------------- review queue
     async function review() {
       const r = await call('admin_unified_list_datasets', { p_status: 'candidate', p_limit: 200, p_offset: 0 });
       pending = r.total; updateBadge();
       if (!r.rows.length) return h('div', { class: 'panel' }, h('h3', {}, 'Nothing to review'), note('Candidates appear here when you import a new version for a contributor that already has data. Approve replaces the active version; reject keeps it as history.', 'hint'));
       return h('div', { class: 'uf-stack' }, note('A replacement stays a candidate until you approve it. Open one to see what changed against the active dataset.', 'hint'),
+        h('div', { class: 'toolbar' }, btn('Approve all (' + r.rows.length + ')', () => approveAllDialog(r.rows, r.total), 'small primary', { 'data-act': 'approve-all', id: 'uf-approve-all' }),
+          r.total > r.rows.length ? h('span', { class: 'hint' }, 'Showing ' + r.rows.length + ' of ' + num(r.total) + ' candidates; Approve all handles only the listed ones.') : null),
         tbl(['Contributor', 'Version', 'Items', 'Search date', 'Imported', 'Note', ''], r.rows.map((d) => h('tr', { 'data-dataset': d.id },
           h('td', {}, nameOf(d.profile_name, d.creator_id)), h('td', {}, 'v' + d.version), h('td', {}, num(d.item_count)), h('td', {}, fmtShort(d.searched_at)), h('td', {}, fmtShort(d.created_at)),
           h('td', { class: 'uf-wrap uf-note-cell' }, d.note || '—'), h('td', {}, btn('Review', () => open('dataset', d.id), 'small primary', { 'data-act': 'review' })))), 'uf-review-table'));
@@ -415,7 +453,7 @@
     async function access() {
       let s;
       try { s = await call('admin_unified_access_get_settings'); }
-      catch (e) { if (e.kind === 'missing') { e.message = 'The Unified Search access functions are not installed on this server (migration 0044 is missing).'; e.hint = 'Apply migration 0044_unified_search_access.sql, then reload.'; } throw e; }
+      catch (e) { if (e.kind === 'missing') { e.message = 'The Unified Search access functions are not installed on this server (migration 0034 is missing).'; e.hint = 'Apply migration 0034_unified_search_access.sql, then reload.'; } throw e; }
       reqPending = Number(s.pending_requests) || 0; updateBadge();
       const usersCall = ac.mode === 'search'
         ? (ac.q ? call('admin_unified_access_search_users', { p_search: ac.q, p_limit: PS, p_offset: ac.offset }) : Promise.resolve(null))
@@ -544,7 +582,7 @@
         if (my !== imp.run || imp.cancel) break;
         if (r.st !== 'queued') continue;
         r.st = 'checking'; imp.progress = 'Checking package ' + r.e.index + ' of ' + imp.rows.length + '…'; if (imp.rows.length <= 20 || n % 10 === 0) rerender();
-        try { r.pre = await call('admin_unified_import_preview', { p_payload: r.e.payload }); r.st = 'previewed'; } catch (e) { r.err = e.message; r.st = 'error'; if (e.kind === 'missing' || e.kind === 'forbidden') break; }
+        try { r.pre = r.e.kind === 'keyword' ? await call('admin_unified_keyword_tag', { p_payload: r.e.payload, p_apply: false }) : await call('admin_unified_import_preview', { p_payload: r.e.payload }); r.st = 'previewed'; } catch (e) { r.err = e.message; r.st = 'error'; if (e.kind === 'forbidden' || (e.kind === 'missing' && r.e.kind !== 'keyword')) break; }
         n++;
       }
       if (my !== imp.run) return;
@@ -554,9 +592,10 @@
     function startImport() {
       const rows = imp.rows.filter(eligible); if (!rows.length) return;
       const act0 = rows.filter((r) => r.pre.classification === 'new' && imp.activateNew).length;
+      const tags = rows.filter((r) => r.pre.classification === 'keyword').length;
       modal('Confirm import', h('div', {},
         h('p', {}, 'Import ' + L.plural(rows.length, 'package') + ' into the library?'),
-        h('ul', { class: 'uf-list' }, h('li', {}, L.plural(act0, 'new contributor') + ' will be ACTIVE immediately.'), h('li', {}, L.plural(rows.length - act0, 'package') + ' will be stored as a CANDIDATE for review.')),
+        h('ul', { class: 'uf-list' }, h('li', {}, L.plural(act0, 'new contributor') + ' will be ACTIVE immediately.'), h('li', {}, L.plural(rows.length - act0 - tags, 'package') + ' will be stored as a CANDIDATE for review.'), tags ? h('li', {}, L.plural(tags, 'keyword package') + ' will only add keyword tags.') : null),
         imp.rows.some((r) => r.pre && r.pre.ok && r.pre.excluded && r.pre.excluded.items > 0) ? warnbox('Items of other contributors are left out (see the details).') : null,
         h('p', { class: 'hint' }, 'The server checks everything again while it stores the data.')), [
         { label: 'Cancel', run: (c) => c() }, { label: 'Import', cls: 'primary', run: async (c) => { c(); await runImport(rows); } }]);
@@ -567,8 +606,8 @@
       try {
         for (let i = 0; i < rows.length; i++) {
           const r = rows[i]; r.st = 'importing'; imp.progress = 'Importing ' + (i + 1) + ' of ' + rows.length + '…'; rerender();
-          try { r.out = await call('admin_unified_import_confirm', { p_payload: r.e.payload, p_note: imp.note.trim(), p_activate_new: imp.activateNew }); r.st = r.out && r.out.imported === true ? 'imported' : 'notimported'; }
-          catch (e) { r.err = e.message; r.st = 'failed'; if (e.kind === 'missing' || e.kind === 'forbidden') break; }
+          try { r.out = r.e.kind === 'keyword' ? await call('admin_unified_keyword_tag', { p_payload: r.e.payload, p_apply: true }) : await call('admin_unified_import_confirm', { p_payload: r.e.payload, p_note: imp.note.trim(), p_activate_new: imp.activateNew }); r.st = r.out && r.out.imported === true ? 'imported' : 'notimported'; }
+          catch (e) { r.err = e.message; r.st = 'failed'; if (e.kind === 'forbidden' || (e.kind === 'missing' && r.e.kind !== 'keyword')) break; }
         }
       } finally { busy = false; root.classList.remove('uf-busy'); }
       for (const r of rows) if (r.st === 'importing') r.st = 'cancelled';
@@ -586,6 +625,11 @@
       }
       const kids = [];
       const blocked = L.blockedText(a);
+      if (a.classification === 'keyword') {
+        return h('div', { class: 'uf-detail' }, blocked ? warnbox(blocked) : null,
+          h('div', { class: 'uf-kvs' }, kv('Keyword', a.keyword), kv('Assets in package', num(a.items)), kv('In the library now', num(a.in_library)), kv('Already tagged', num(a.already_tagged)), kv('New tags', num(a.added))),
+          note('Only the keyword is stored. Datasets and assets are not changed. An asset that is not in the library yet shows the keyword when it arrives.', 'hint'));
+      }
       if (blocked) kids.push(warnbox([h('b', {}, L.classBadge(a).text + '. '), blocked], a.blocked_reason !== 'pending_candidate'));
       kids.push(h('div', { class: 'uf-kvs' }, kv('Contributor id', a.creator_id), kv('Name', a.profile_name), kv('Label', a.label), kv('Search date', fmt(a.searched_at)),
         kv('Items kept', num(a.item_count) + (a.source_item_count !== a.item_count ? ' of ' + num(a.source_item_count) : '')), kv('Stored size', L.fmtBytes(a.payload_bytes)), kv('Content hash', L.shortSha(a.payload_sha256)),
@@ -610,6 +654,7 @@
       return null;
     }
     function resultBadge(r) {
+      if (r.st === 'imported' && r.out.classification === 'keyword') return badge({ text: 'Keyword tagged', cls: 'ok' });
       if (r.st === 'imported') return badge({ text: r.out.status === 'active' ? 'Imported: active' : 'Imported: candidate', cls: 'ok' });
       if (r.st === 'notimported') return badge(r.out && r.out.ok !== true ? { text: 'Refused', cls: 'suspended' } : L.classBadge(r.out));
       if (r.pre) return badge(L.classBadge(r.pre));
@@ -628,7 +673,7 @@
       kids.push(h('div', { class: 'panel' }, h('div', { class: 'p-head' }, h('h3', {}, 'Import a dataset')), zone,
         h('div', { class: 'field' }, h('label', {}, 'Note'), noteIn),
         h('label', { class: 'uf-check' }, actIn, h('span', {}, 'Activate a NEW contributor immediately. A replacement for an existing contributor is always stored as a candidate and reviewed.')),
-        note('Only profile packages become datasets. Nothing is stored until you press Import.', 'hint')));
+        note('Profile packages become datasets. Keyword packages only tag assets with the searched keyword. Nothing is stored until you press Import.', 'hint')));
       if (imp.error) kids.push(warnbox([h('b', {}, 'Cannot use this file. '), imp.error], true));
       if (imp.file && !imp.error) {
         const p = imp.parsed;

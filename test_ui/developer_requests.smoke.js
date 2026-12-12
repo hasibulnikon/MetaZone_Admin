@@ -138,10 +138,10 @@ const mk = (extra) => ({ global: true, requests: [
     await page.click(`tr[data-request="${R1}"] [data-act="req-approve"]`); await page.click('.overlay .foot button:last-child');
     await page.waitForFunction(() => document.querySelector('#toasts .toast.err')); assert.match((await toastText(page)).join('|'), /did not confirm/); await page.close();
   });
-  await run('server without 0038: clear message, rest of Developer Options still works, no badge / banner', async () => {
+  await run('server without 0027/0028: clear message, rest of Developer Options still works, no badge / banner', async () => {
     const { page, errors } = await open(mk({ noRpc: true })); await page.click('[data-view="developer"]'); await page.waitForSelector('#at-dev-settings');
     await page.waitForFunction(() => /not installed on this server/.test(document.querySelector('#at-dev-requests').innerText));
-    assert.match(await page.$eval('#at-dev-requests', (e) => e.innerText), /0038/); assert.ok(await page.$('#at-dev-search'));
+    assert.match(await page.$eval('#at-dev-requests', (e) => e.innerText), /0028/); assert.ok(await page.$('#at-dev-search'));      // T2: the message names 0027 + 0028 since the Part 1 renumbering
     assert.equal(await page.$('.nav button[data-tab="addontools"] .nav-badge'), null); assert.deepEqual(errors, []); await page.close();
   });
   await run('empty pending list', async () => {

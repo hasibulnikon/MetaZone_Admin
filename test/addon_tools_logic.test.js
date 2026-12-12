@@ -185,3 +185,81 @@ test('requests: audit line for a decided request', () => {
   assert.match(L.auditLine({ action: 'developer_request_decided' }).text, /access request decided/);
   assert.match(L.auditLine({ action: 'developer_request_decided', detail: { user_id: 'abcdef12-0', decision: 'approved', granted: true, allowed_now: false } }).extra, /approved \(personal ON saved\), now not allowed/);
 });
+
+// ---------------------------------------------------------------------------------------------------- v1.0.2 Part 9: stale file vs duplicate, leftover files
+const PATH9 = 'hello-tool/1.2.0/hello-tool-1.2.0.zip';
+test('Part 9: stale_package has its own hint and is recoverable; a genuine duplicate is not', () => {
+  const stale = L.describeEdgeFailure({ status: 409, body: { ok: false, error: { code: 'stale_package', message: 'A leftover file is in Storage at ' + PATH9 + ' ...' }, storage: { uploaded: true, path: PATH9, registered: false } } });
+  assert.equal(stale.code, 'stale_package'); assert.match(stale.title, /leftover file/i); assert.match(stale.title, /no release uses it/i);
+  assert.equal(stale.stale, true); assert.equal(stale.canRecover, true); assert.equal(stale.orphan.path, PATH9); assert.equal(stale.uncertain, false);
+  const dup = L.describeEdgeFailure({ status: 409, body: { ok: false, error: { code: 'package_exists', message: 'A package already exists ...' }, release: { release_id: 'r1' }, storage: { uploaded: true, path: PATH9, registered: true } } });
+  assert.equal(dup.stale, false); assert.equal(dup.canRecover, false); assert.equal(dup.orphan, null); assert.match(dup.title, /never overwritten/);
+  const unknown = L.describeEdgeFailure({ status: 409, body: { ok: false, error: { code: 'package_exists', message: 'm' }, lookup: 'lookup_unavailable' } });
+  assert.equal(unknown.canRecover, false); assert.equal(unknown.stale, false); assert.equal(unknown.orphan, null);
+  const noStorage = L.describeEdgeFailure({ status: 409, body: { ok: false, error: { code: 'stale_package', message: 'm' } } });   // odd answer without storage info: nothing to recover
+  assert.equal(noStorage.stale, false); assert.equal(noStorage.canRecover, false);
+  assert.deepEqual(L.recoverRequest('hello-tool', '1.2.0'), { action: 'recover_orphan', tool_id: 'hello-tool', version: '1.2.0' });
+});
+
+const fileEntry = (name, at, size) => ({ name, id: 'id-' + name, updated_at: at, created_at: at, metadata: { size: size || 10 } });
+const folder = (name) => ({ name, id: null });
+// fake storage tree: dir -> entries
+function fakeStorage(tree, o) {
+  const calls = [];
+  const list = async (dir, opt) => { calls.push({ dir, offset: opt.offset, limit: opt.limit }); if (o && o.fail === dir) return { data: null, error: { message: 'boom' } }; if (o && o.throwAt === dir) throw new Error('down');
+    const all = tree[dir]; if (!all) return { data: [], error: null }; return { data: all.slice(opt.offset, opt.offset + opt.limit), error: null }; };
+  return { list, calls };
+}
+const OLD = '2026-10-01T00:00:00Z';
+
+test('Part 9: listBucketFiles walks folders, pages, skips hidden placeholders, reports failures and truncation', async () => {
+  const tree = { '': [folder('a-tool'), folder('b-tool'), fileEntry('.emptyFolderPlaceholder', OLD)], 'a-tool': [folder('1.0.0')], 'a-tool/1.0.0': [fileEntry('a-tool-1.0.0.zip', OLD, 5), fileEntry('.emptyFolderPlaceholder', OLD)],
+    'b-tool': [folder('2.0.0'), folder('2.1.0')], 'b-tool/2.0.0': [fileEntry('b-tool-2.0.0.zip', OLD)], 'b-tool/2.1.0': [fileEntry('b-tool-2.1.0.zip', OLD), fileEntry('extra.bin', OLD)] };
+  let r = await L.listBucketFiles(fakeStorage(tree).list);
+  assert.equal(r.ok, true); assert.equal(r.truncated, false);
+  assert.deepEqual(r.files.map((f) => f.path).sort(), ['a-tool/1.0.0/a-tool-1.0.0.zip', 'b-tool/2.0.0/b-tool-2.0.0.zip', 'b-tool/2.1.0/b-tool-2.1.0.zip', 'b-tool/2.1.0/extra.bin']);
+  assert.equal(r.files.find((f) => f.path.startsWith('a-tool')).size, 5);
+  const paged = fakeStorage(tree); r = await L.listBucketFiles(paged.list, { page: 1 });                    // page size 1 -> offset paging must reach every entry
+  assert.equal(r.ok, true); assert.equal(r.files.length, 4); assert.ok(paged.calls.some((c) => c.offset > 0));
+  r = await L.listBucketFiles(fakeStorage(tree).list, { maxFiles: 2 }); assert.equal(r.ok, true); assert.equal(r.truncated, true); assert.equal(r.files.length, 2);
+  for (const o of [{ fail: 'b-tool' }, { throwAt: 'a-tool/1.0.0' }, { fail: '' }]) { r = await L.listBucketFiles(fakeStorage(tree, o).list); assert.equal(r.ok, false, JSON.stringify(o)); assert.deepEqual(r.files, []); assert.ok(r.error); }
+  r = await L.listBucketFiles(async () => ({ data: 'nope', error: null })); assert.equal(r.ok, false);
+});
+
+test('Part 9: registeredPaths and leftoverScan: only unregistered files are leftovers; very new / unknown-age files are shown but not selectable', () => {
+  const reg = L.registeredPaths([{ tool_id: 'a-tool', releases: [{ storage_path: 'a-tool/1.0.0/a-tool-1.0.0.zip' }, { storage_path: '' }, { nope: 1 }] }, null, { tool_id: 'x' }]);
+  assert.deepEqual([...reg], ['a-tool/1.0.0/a-tool-1.0.0.zip']); assert.equal(L.registeredPaths(null).size, 0);
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const files = [{ path: 'a-tool/1.0.0/a-tool-1.0.0.zip', size: 1, at: OLD }, { path: 'abgpro/1.0.2/abgpro-1.0.2.zip', size: 9, at: OLD }, { path: 'new-tool/1.0.0/new-tool-1.0.0.zip', size: 2, at: '2026-12-12T11:55:00Z' },
+    { path: 'odd/file.bin', size: 3, at: '' }, { path: 'old-tool/0.1.0/old-tool-0.1.0.zip', size: 4, at: '2026-12-12T11:49:00Z' }];
+  const s = L.leftoverScan(files, reg, now);
+  assert.equal(s.registeredCount, 1); assert.equal(s.stale.length, 4);
+  assert.deepEqual(s.stale.map((x) => x.path), ['abgpro/1.0.2/abgpro-1.0.2.zip', 'new-tool/1.0.0/new-tool-1.0.0.zip', 'odd/file.bin', 'old-tool/0.1.0/old-tool-0.1.0.zip']);   // sorted
+  const by = Object.fromEntries(s.stale.map((x) => [x.path, x]));
+  assert.equal(by['abgpro/1.0.2/abgpro-1.0.2.zip'].selectable, true); assert.equal(by['abgpro/1.0.2/abgpro-1.0.2.zip'].version, '1.0.2'); assert.equal(by['abgpro/1.0.2/abgpro-1.0.2.zip'].tool_id, 'abgpro');
+  assert.equal(by['new-tool/1.0.0/new-tool-1.0.0.zip'].selectable, false);                  // 5 minutes old
+  assert.equal(by['odd/file.bin'].selectable, false);                                        // unknown age is treated as too new
+  assert.equal(by['old-tool/0.1.0/old-tool-0.1.0.zip'].selectable, true);                    // 11 minutes old
+  assert.equal(s.selectable, 2); assert.equal(s.recent, 2);
+  assert.equal(L.leftoverScan([], reg, now).stale.length, 0);
+});
+
+test('Part 9: leftoverDeletion keeps only ticked, selectable files that the fresh registry still does not reference', () => {
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const scan = L.leftoverScan([{ path: 'a/1.0.0/a-1.0.0.zip', at: OLD }, { path: 'b/1.0.0/b-1.0.0.zip', at: OLD }, { path: 'c/1.0.0/c-1.0.0.zip', at: '2026-12-12T11:59:00Z' }], new Set(), now);
+  const fresh = new Set(['b/1.0.0/b-1.0.0.zip']);                                           // registered by someone in the meantime
+  const d = L.leftoverDeletion(['a/1.0.0/a-1.0.0.zip', 'b/1.0.0/b-1.0.0.zip', 'c/1.0.0/c-1.0.0.zip', 'not/in/scan.zip', 'a/1.0.0/a-1.0.0.zip', 7, null], scan, fresh);
+  assert.deepEqual(d.paths, ['a/1.0.0/a-1.0.0.zip']); assert.deepEqual(d.nowRegistered, ['b/1.0.0/b-1.0.0.zip']);
+  assert.deepEqual(L.leftoverDeletion(null, scan, fresh), { paths: [], nowRegistered: [] });
+  assert.deepEqual(L.leftoverDeletion(['a/1.0.0/a-1.0.0.zip'], null, fresh), { paths: [], nowRegistered: [] });
+  assert.deepEqual(L.leftoverDeletion(['a/1.0.0/a-1.0.0.zip'], scan, null).paths, ['a/1.0.0/a-1.0.0.zip']);   // an empty registry is only passed by callers that read it successfully
+});
+
+test('Part 9: result texts - leftover cleanup and the delete-tool partial storage cleanup are reported honestly', () => {
+  assert.deepEqual(L.leftoverResultText({ removed: 2, gone: 0, failed: [] }), { error: false, text: '2 leftover files removed.' });
+  assert.equal(L.leftoverResultText({ removed: 1, gone: 1, failed: [], nowRegistered: ['x'] }).text, '2 leftover files removed (1 already gone); 1 kept because a release uses it now.');
+  const f = L.leftoverResultText({ removed: 0, gone: 0, failed: ['a/1.0.0/a-1.0.0.zip'] }); assert.equal(f.error, true); assert.match(f.text, /1 could not be removed: a\/1\.0\.0\/a-1\.0\.0\.zip/);
+  const m = L.cleanupMessage('Demo', { removed: 1, gone: 0, failed: ['demo/1.0.0/demo-1.0.0.zip'] });                   // delete tool: database record gone, a file stayed -> an error, with the path
+  assert.equal(m.error, true); assert.match(m.text, /database record deleted/); assert.match(m.text, /demo\/1\.0\.0\/demo-1\.0\.0\.zip/);
+  assert.equal(L.cleanupMessage('Demo', { removed: 2, gone: 1, failed: [] }).error, false);
+});

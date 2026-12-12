@@ -1,15 +1,9 @@
--- MetaZone V8 clean migration list. Copied unchanged.
--- Built from old migration 0007. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
+-- MetaZone v0.9.9.2 -- 0004: abuse limits that protect the free-tier database (500 MB) from a modified client.
+-- Run AFTER 0003, once. Behaviour for normal use is unchanged.
+--   * at most 20 open (unclosed, unexpired) reservations per user
+--   * at most 500 failures reported per settle call (a normal call reports ~10)
+--   * at most 3000 detailed usage_events rows per user per rolling day (the authoritative counters are unaffected)
 
--- MetaZone v0.9.9.5 / migration 0007 -- Adobe Tracker joins the page-access check.
--- Run once in the Supabase SQL editor AFTER 0001-0006. Safe to re-run (create or replace).
--- Optional for the app: a server without 0007 simply does not page-check kind 'tracker' (the app keeps working,
--- the Tracker page switch then only hides the page, it does not stop Image-to-Prompt generations).
--- create or replace keeps the existing grants on reserve_generations, so no privilege statements are needed.
-
--- ---------------------------------------------------------------- the server-side gate
--- Body = 0006's reserve_generations, unchanged except ONE token: 'tracker' joins the kinds that are page-checked, so
--- the Admin 'Tracker' page switch also stops Adobe Tracker's Image-to-Prompt from spending generations.
 create or replace function public.reserve_generations(p_count integer, p_kind text default 'meta',
                                                        p_app_version text default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
@@ -24,15 +18,6 @@ begin
   select * into p from public.profiles where id = uid for update;          -- serialises per user
   if p.status = 'suspended' then
     return jsonb_build_object('ok', false, 'reason', 'suspended', 'message', 'Account suspended.');
-  end if;
-  if not coalesce((public._version_info(p_app_version)->>'is_active')::boolean, false) then
-    return jsonb_build_object('ok', false, 'reason', 'inactive_version',
-      'message', 'This version of MetaZone is no longer supported. Please update to continue.');
-  end if;
-  -- v0.9.9.4 (0006) / v0.9.9.5 (0007 adds 'tracker'): page switched off for this user -> no generation slot for that page's feature.
-  if p_kind in ('meta', 'prompt', 'p2p', 'tracker') and not public._page_enabled(uid, p_kind) then
-    return jsonb_build_object('ok', false, 'reason', 'page_disabled',
-      'message', 'This feature is not included in your account. Contact the administrator to enable it.');
   end if;
   if (select count(*) from public.usage_reservations
        where user_id = uid and not closed and expires_at > now()) >= 20 then
@@ -67,4 +52,52 @@ begin
   returning id into rid;
   return jsonb_build_object('ok', true, 'reservation_id', rid, 'granted', granted,
            'requested', n, 'plan', v_plan, 'reason', reason, 'message', msg);
+end $$;
+
+create or replace function public.settle_usage(p_reservation uuid, p_seq integer, p_ok integer,
+                                               p_failed integer, p_events jsonb default '[]'::jsonb,
+                                               p_final boolean default false) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  uid uuid := public._require_user();
+  r public.usage_reservations; room int; ok_add int; fail_add int; ev jsonb; i int := 0;
+begin
+  select * into r from public.usage_reservations
+   where id = p_reservation and user_id = uid for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'unknown_reservation');
+  end if;
+  if p_seq <= r.last_seq then
+    return jsonb_build_object('ok', true, 'duplicate', true);
+  end if;
+  if r.closed then
+    return jsonb_build_object('ok', false, 'reason', 'closed');
+  end if;
+  room     := greatest(r.granted - r.ok, 0);
+  ok_add   := least(greatest(coalesce(p_ok, 0), 0), room);
+  fail_add := least(greatest(coalesce(p_failed, 0), 0), 500);
+  if ok_add + fail_add > 0 then
+    insert into public.usage_daily(user_id, day, plan, ok, failed)
+    values (uid, r.day, r.plan, ok_add, fail_add)
+    on conflict (user_id, day, plan)
+    do update set ok = public.usage_daily.ok + excluded.ok,
+                  failed = public.usage_daily.failed + excluded.failed;
+  end if;
+  if jsonb_typeof(coalesce(p_events, '[]'::jsonb)) = 'array'
+     and (select count(*) from public.usage_events where user_id = uid and at > now() - interval '1 day') < 3000 then
+    for ev in select * from jsonb_array_elements(p_events) loop
+      exit when i >= least(200, ok_add + fail_add);
+      insert into public.usage_events(user_id, plan, kind, ok, provider, model, app_version, request_id)
+      values (uid, r.plan, left(coalesce(ev->>'kind', r.kind), 24),
+              coalesce((ev->>'ok')::boolean, true),
+              left(ev->>'provider', 40), left(ev->>'model', 80), r.app_version, left(ev->>'request_id', 64));
+      i := i + 1;
+    end loop;
+  end if;
+  update public.usage_reservations
+     set ok = ok + ok_add, failed = failed + fail_add, last_seq = p_seq,
+         closed = coalesce(p_final, false),
+         expires_at = now() + make_interval(mins => public.cfg_int('reservation_ttl_minutes'))
+   where id = r.id;
+  return jsonb_build_object('ok', true, 'counted_ok', ok_add, 'counted_failed', fail_add);
 end $$;

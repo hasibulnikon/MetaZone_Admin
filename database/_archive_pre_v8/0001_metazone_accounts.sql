@@ -1,6 +1,3 @@
--- MetaZone V8 clean migration list. Copied unchanged.
--- Built from old migration 0001. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
-
 -- MetaZone v0.9.9.2 -- accounts / subscriptions / usage / notices / admin.
 -- Target: Supabase (Postgres 15+), Free plan.
 --

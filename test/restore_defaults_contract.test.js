@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const ROOT = process.env.MZ_ADMIN_ROOT || path.join(__dirname, '..');
-const sql = fs.readFileSync(path.join(ROOT, 'database', '0025_restore_default_ai_providers.sql'), 'utf8').replace(/--[^\n]*/g, '');
+const sql = fs.readFileSync(path.join(ROOT, 'database', '0018_restore_default_ai_providers.sql'), 'utf8').replace(/--[^\n]*/g, '');
 const js = fs.readFileSync(path.join(ROOT, 'admin.js'), 'utf8');
 const pageAi = js.slice(js.indexOf('async function pageAi('), js.indexOf('// ------------------------------------------------------------ app version'));
 

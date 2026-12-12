@@ -1,21 +1,23 @@
 // node --test MetaZone_Admin/test/addon_tools_contract.test.js   (STATIC; reads text only; NOT run when written)
-// Every database function / Edge Function action the Admin Addon Tools screen sends must exist in 0032 (or 0035 for Developer Import) / the function with the same parameter names.
+// Every database function / Edge Function action the Admin Addon Tools screen sends must exist in 0032 (or 0035 for Developer Import) / the function with the same parameter names. T2: delete-tool is in 0038, publish_update in 0041.
 const test = require('node:test'); const assert = require('node:assert/strict'); const fs = require('node:fs'); const path = require('node:path');
 const ui = fs.readFileSync(path.join(__dirname, '..', 'addon_tools_admin.js'), 'utf8');
 const logic = fs.readFileSync(path.join(__dirname, '..', 'addon_tools_logic.js'), 'utf8');
-const sql = fs.readFileSync(path.join(__dirname, '..', 'database', '0032_addon_tools.sql'), 'utf8');
-const mirror = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0032_addon_tools.sql');
-const sql35 = fs.readFileSync(path.join(__dirname, '..', 'database', '0035_addon_tools_developer_import_permission.sql'), 'utf8');       // Part 11
-const mirror35 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0035_addon_tools_developer_import_permission.sql');
-const sql36 = fs.readFileSync(path.join(__dirname, '..', 'database', '0036_addon_tools_developer_options_access.sql'), 'utf8');       // V5 Part 11
-const mirror36 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0036_addon_tools_developer_options_access.sql');
+const sql = fs.readFileSync(path.join(__dirname, '..', 'database', '0022_addon_tools.sql'), 'utf8');
+const mirror = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0022_addon_tools.sql');
+const sql35 = fs.readFileSync(path.join(__dirname, '..', 'database', '0025_addon_tools_developer_import_permission.sql'), 'utf8');       // Part 11
+const mirror35 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0025_addon_tools_developer_import_permission.sql');
+const sql36 = fs.readFileSync(path.join(__dirname, '..', 'database', '0026_addon_tools_developer_options_access.sql'), 'utf8');       // V5 Part 11
+const mirror36 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0026_addon_tools_developer_options_access.sql');
+const sql38d = fs.readFileSync(path.join(__dirname, '..', 'database', '0038_addon_tools_delete_tool.sql'), 'utf8');       // T2: delete-tool RPC lives here (the old test looked for it in 0022-0028)
+const sql41 = fs.readFileSync(path.join(__dirname, '..', 'database', '0041_addon_tools_publish_update.sql'), 'utf8');       // T2: publish_update RPC
 const edge = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'functions', 'addon-tools-publish', 'index.ts');
-const sig = (name) => { const m = new RegExp('create or replace function public\\.' + name + '\\(([^)]*)\\)', 'i').exec(sql + '\n' + sql35 + '\n' + sql36 + '\n' + sql38); return m ? m[1].split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean) : null; };
+const sig = (name) => { const m = new RegExp('create or replace function public\\.' + name + '\\(([^)]*)\\)', 'i').exec(sql + '\n' + sql35 + '\n' + sql36 + '\n' + sql38 + '\n' + sql38d + '\n' + sql41); return m ? m[1].split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean) : null; };
 
-test('every RPC named in the screen exists in 0032', () => {
+test('every RPC named in the screen is defined in the Addon Tools migrations (0022-0028, 0038, 0041)', () => {
   const names = [...new Set([...ui.matchAll(/admin_addon_tools_[a-z_]+/g)].map((m) => m[0]))];
   assert.ok(names.length >= 8, names.join(','));
-  for (const n of names) assert.ok(sig(n), n + ' is not defined in 0032');
+  for (const n of names) assert.ok(sig(n), n + ' is not defined in the Addon Tools migrations');
 });
 test('parameter names built by the logic module are real parameters', () => {
   const want = { admin_addon_tools_upsert_tool: ['p_tool_id', 'p_name', 'p_description', 'p_author'], admin_addon_tools_set_state: ['p_tool_id', 'p_published', 'p_enabled', 'p_expected_revision'],
@@ -72,8 +74,8 @@ test('Admin screen calls the new settings RPCs and shows the server reason, not 
 });
 
 // V5 Part 12: 0037 (user-side Developer Options access requests). The Admin folder only keeps the identical copy; the Admin screen does not use it yet (Part 13).
-const sql37 = fs.readFileSync(path.join(__dirname, '..', 'database', '0037_addon_tools_developer_access_requests.sql'), 'utf8');
-const mirror37 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0037_addon_tools_developer_access_requests.sql');
+const sql37 = fs.readFileSync(path.join(__dirname, '..', 'database', '0027_addon_tools_developer_access_requests.sql'), 'utf8');
+const mirror37 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0027_addon_tools_developer_access_requests.sql');
 test('Admin copy of 0037 equals the App copy', () => { if (fs.existsSync(mirror37)) assert.equal(fs.readFileSync(mirror37, 'utf8'), sql37); });
 test('0037: closed table, one pending request per user, user RPCs use the session, nothing writes access or settings', () => {
   assert.ok(/enable row level security/.test(sql37) && /revoke all on public\.addon_tools_developer_requests from public, anon, authenticated/.test(sql37));
@@ -86,8 +88,8 @@ test('0037: closed table, one pending request per user, user RPCs use the sessio
 });
 
 // V5 Part 13: 0038 (Admin side of the access requests)
-const sql38 = fs.readFileSync(path.join(__dirname, '..', 'database', '0038_addon_tools_developer_request_admin.sql'), 'utf8');
-const mirror38 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0038_addon_tools_developer_request_admin.sql');
+const sql38 = fs.readFileSync(path.join(__dirname, '..', 'database', '0028_addon_tools_developer_request_admin.sql'), 'utf8');
+const mirror38 = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', '0028_addon_tools_developer_request_admin.sql');
 const code38 = sql38.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
 const sig38 = (name) => { const m = new RegExp('create or replace function public\\.' + name + '\\(([^)]*)\\)', 'i').exec(sql38); return m ? m[1].split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean) : null; };
 test('Admin copy of 0038 equals the App copy', () => { assert.ok(fs.existsSync(mirror38), 'the App copy of 0038 must exist'); assert.equal(fs.readFileSync(mirror38, 'utf8'), sql38); });
@@ -128,3 +130,33 @@ test('Admin screen never writes the request table directly and sends no user id 
   const c = L.developerRequestDecisionCall('aaaaaaa1-0000-4000-8000-000000000001', 'approved'); assert.deepEqual(Object.keys(c.args), ['p_request_id', 'p_decision']);
 });
 const L = require('../addon_tools_logic.js');
+
+// ---- v1.0.2 Part 9: stale file vs duplicate, leftover files (static)
+test('Part 9: Edge Function answers stale_package with the storage info the Admin needs, and never deletes or overwrites by itself; the Admin knows the code', () => {
+  const src = fs.readFileSync(edge, 'utf8');
+  const i = src.indexOf('async function failPackageExists'); assert.ok(i > 0, 'failPackageExists missing');
+  const body = src.slice(i, src.indexOf('\n}\n', i));
+  assert.ok(/"stale_package"/.test(body) && /registered: false/.test(body) && /uploaded: true/.test(body), 'stale answer');
+  assert.ok(/"package_exists"/.test(body) && /registered: true/.test(body), 'genuine duplicate stays a hard package_exists');
+  assert.ok(/listReleases\(/.test(body), 'decided from the registry');
+  assert.ok(!/removeObject\(|method: "DELETE"|x-upsert": "true"/.test(body), 'no deletion / overwrite in the 409 path');
+  assert.ok(/"x-upsert": "false"/.test(src), 'upload never overwrites');
+  assert.ok(/stale_package:/.test(logic), 'EDGE_HINTS has the stale_package text');
+});
+test('Part 9: "Clean leftover files" reads the release list with the existing RPC and Storage through the admin session only; removal goes through the existing removeFiles', () => {
+  const i = ui.indexOf('function leftoverDialog'); assert.ok(i > 0); const body = ui.slice(i, ui.indexOf('function forceUpdatePanel'));
+  assert.ok(/rpc\('admin_addon_tools_list'\)/.test(body), 'registry read with the existing admin RPC');
+  assert.ok(sig('admin_addon_tools_list') !== null, 'that RPC exists in the migrations');
+  assert.ok(/storage\.from\(L\.BUCKET\)\.list\(/.test(body), 'bucket listing');
+  assert.ok(/removeFiles\(plan\.paths\)/.test(body), 'removal only for the planned (re-checked) paths');
+  assert.ok(!/\.remove\(/.test(body), 'the dialog has no second, unchecked removal path');
+  assert.ok(/freshRegistry\(\)/.test(body.slice(body.indexOf('async function doRemove'))), 'the registry is read again right before removing');
+  assert.ok(!/service_role/i.test(body));
+});
+test('T2: Admin copies of 0038 (delete tool) and 0041 (publish update) equal the App copies', () => {
+  for (const f of ['0038_addon_tools_delete_tool.sql', '0041_addon_tools_publish_update.sql']) {
+    const m = path.join(__dirname, '..', '..', 'MetaZone_App', 'supabase', 'migrations', f);
+    assert.ok(fs.existsSync(m), 'the App copy of ' + f + ' must exist');
+    assert.equal(fs.readFileSync(m, 'utf8'), fs.readFileSync(path.join(__dirname, '..', 'database', f), 'utf8'), f);
+  }
+});

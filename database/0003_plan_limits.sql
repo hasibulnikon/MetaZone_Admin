@@ -1,3 +1,6 @@
+-- MetaZone V8 clean migration list. Copied unchanged.
+-- Built from old migration 0003. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
+
 -- MetaZone v0.9.9.2 -- 0003: limits are fully admin-controlled, per plan, each one optional (NULL = unlimited),
 -- plus a timed "bonus: unlimited for Free users" switch; and a reservation is now a budget of SUCCESSES.
 -- Run AFTER 0001 and 0002. Run once.

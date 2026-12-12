@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const ROOT = process.env.MZ_ADMIN_ROOT || path.join(__dirname, '..');
-const sql = ['0021_ai_provider_catalog.sql', '0022_ai_provider_force_update.sql', '0025_restore_default_ai_providers.sql', '0026_removed_providers_models_archive.sql', '0027_openai_compatible_providers.sql', '0028_bulk_import_ai_models.sql'].map((f) => fs.readFileSync(path.join(ROOT, 'database', f), 'utf8')).join('\n').replace(/--[^\n]*/g, '');   // 0022 redefines some: the later definition wins (object keys)
+const sql = ['0016_ai_provider_catalog.sql', '0017_ai_provider_force_update.sql', '0018_restore_default_ai_providers.sql', '0019_removed_providers_models_archive.sql', '0020_openai_compatible_providers.sql', '0021_bulk_import_ai_models.sql'].map((f) => fs.readFileSync(path.join(ROOT, 'database', f), 'utf8')).join('\n').replace(/--[^\n]*/g, '');   // 0022 redefines some: the later definition wins (object keys)
 const js = fs.readFileSync(path.join(ROOT, 'admin.js'), 'utf8');
 
 function signatures() {

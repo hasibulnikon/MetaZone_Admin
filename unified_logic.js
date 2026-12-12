@@ -93,7 +93,7 @@
       e.creator_id = typeof se.creator_id === 'string' ? se.creator_id : '';
       e.items = Array.isArray(p.items) ? p.items.length : 0;
       if (mode === 'bundle' && p.format !== PACKAGE_FORMAT) { e.local = 'skipped'; e.skip = 'Not a Search Package (format).'; return e; }
-      if (mode === 'bundle' && e.kind !== 'profile') { e.local = 'skipped'; e.skip = 'Not a profile search (' + (e.kind || 'no kind') + '): only profile packages become datasets.'; return e; }
+      if (mode === 'bundle' && e.kind !== 'profile' && e.kind !== 'keyword') { e.local = 'skipped'; e.skip = 'Not a profile or keyword search (' + (e.kind || 'no kind') + ').'; return e; }
       e.bytes = utf8Size(JSON.stringify(p));
       if (e.bytes > lim) { e.local = 'skipped'; e.skip = 'Larger than the package limit (' + fmtBytes(e.bytes) + ' > ' + fmtBytes(lim) + ').'; return e; }
       e.payload = p;
@@ -108,16 +108,19 @@
   function classBadge(a) {
     if (!isObj(a) || a.ok !== true) return { text: 'Refused', cls: 'suspended' };
     if (a.can_import === false) {
+      if (a.classification === 'keyword') return { text: 'Already tagged', cls: '' };
       if (a.blocked_reason === 'pending_candidate') return { text: 'Blocked: candidate pending', cls: 'premium' };
       if (a.blocked_reason === 'identical') return { text: 'Identical (already stored)', cls: '' };
       if (a.blocked_reason === 'collision') return { text: 'Collision', cls: 'suspended' };
       return { text: CLASS_TEXT[a.classification] || String(a.classification || 'Blocked'), cls: 'suspended' };
     }
+    if (a.classification === 'keyword') return { text: 'Keyword tags', cls: 'ok' };
     if (a.classification === 'new') return { text: 'New contributor', cls: 'ok' };
     return { text: CLASS_TEXT[a.classification] || String(a.classification || '—'), cls: 'premium' };
   }
   function blockedText(a) {
     if (!isObj(a) || a.can_import !== false) return '';
+    if (a.classification === 'keyword') return 'Every asset in this package already has this keyword. Nothing new to store.';
     if (a.blocked_reason === 'identical') {
       const i = a.identical_to || {};
       return 'The same content is already stored for this contributor (dataset #' + (i.dataset_id == null ? '?' : i.dataset_id) + ', version ' + (i.version == null ? '?' : i.version) + ', ' + (i.status || 'stored') + '). Nothing is stored twice.' +
@@ -161,6 +164,7 @@
   function importOutcome(r) {
     if (!isObj(r)) return { kind: 'error', text: 'Unexpected answer from the server.' };
     if (r.ok !== true) return { kind: 'refused', text: refusalText(r) };
+    if (r.imported === true && r.classification === 'keyword') return { kind: 'imported', text: 'Keyword "' + r.keyword + '" added to ' + plural(Number(r.added) || 0, 'asset id') + '.' };
     if (r.imported === true) {
       const st = r.status === 'active' ? 'is now ACTIVE in the library' : 'is stored as a CANDIDATE and waits for review';
       return { kind: 'imported', text: 'Imported: dataset #' + r.dataset_id + ' (version ' + r.version + ') ' + st + '.' };
@@ -186,8 +190,47 @@
     confirmation_mismatch: 'The typed id does not match the contributor id. Nothing was deleted.',
     has_active_dataset: 'This contributor still has an ACTIVE dataset. Archive it first (Dataset versions, Archive); nothing was deleted.',
     collision: 'Some assets already belong to another contributor\'s active dataset, so nothing was changed.',
+    too_many_ids: 'Too many candidates in one request (at most 500). Nothing was approved.',
   };
   const lifecycleText = (r) => (isObj(r) ? (LIFECYCLE_TEXT[r.code] || ('The server refused the change (' + (r.code || 'unknown') + ').')) : 'Unexpected answer from the server.');
+
+  // ------------------------------------------------------------------ Approve all (0044, v1.0.2 Part 6B). The SERVER decides everything (which candidates, order, collisions); these only
+  // prepare the call from the rows the screen LISTED and turn the answer into plain words. One failed candidate is still {ok:true, failed:[...]}.
+  const APPROVE_ALL_MAX = 500;
+  const APPROVE_ALL_MISSING = 'Approve all needs migration 0044 (0044_unified_search_approve_all.sql). Run it in the Supabase SQL Editor (after 0043), then reload. Nothing was approved.';
+  const rowName = (r) => trim(r && r.profile_name) || trim(r && r.creator_id) || ('#' + (r && r.id));
+  // rows = the candidate rows on screen (admin_unified_list_datasets). The ids sent are exactly these, so a candidate imported a moment later is NOT approved by surprise.
+  function approveAllArgs(rows, note) {
+    const ids = []; const seen = new Set();
+    (Array.isArray(rows) ? rows : []).forEach((r) => { const id = Number(r && r.id); if (Number.isSafeInteger(id) && id > 0 && !seen.has(id)) { seen.add(id); ids.push(id); } });
+    if (!ids.length) return { ok: false, error: 'There are no candidates to approve.' };
+    if (ids.length > APPROVE_ALL_MAX) return { ok: false, error: lifecycleText({ code: 'too_many_ids' }) };
+    const n = Array.from(trim(note)).slice(0, LIMITS.note).join('');
+    return { ok: true, count: ids.length, args: { p_ids: ids, p_note: n || null } };
+  }
+  // What the confirmation lists: the first `cap` candidates and how many more there are.
+  function approveAllPreview(rows, cap) {
+    const list = (Array.isArray(rows) ? rows : []).filter((r) => r && r.id != null); const c = cap > 0 ? cap : 20;
+    return { count: list.length, more: Math.max(0, list.length - c),
+      shown: list.slice(0, c).map((r) => ({ id: r.id, label: rowName(r) + (r.creator_id && trim(r.profile_name) ? ' (' + r.creator_id + ')' : '') + ', version ' + r.version + ', ' + plural(Number(r.item_count) || 0, 'item') })) };
+  }
+  // The server answer -> { level: ok | warn | error, text, approved, hasMore, failed:[{id, name, creatorId, version, code, reason, count, assets}] }. Only numbers the server returned are shown.
+  function approveAllOutcome(r, rows) {
+    const byId = new Map((Array.isArray(rows) ? rows : []).filter(isObj).map((x) => [Number(x.id), x]));
+    if (!isObj(r)) return { level: 'error', text: 'Unexpected answer from the server.', approved: 0, hasMore: false, failed: [] };
+    if (r.ok !== true) return { level: 'error', text: lifecycleText(r), approved: 0, hasMore: false, failed: [] };
+    const approved = Number(r.approved) || 0;
+    const failed = (Array.isArray(r.failed) ? r.failed : []).filter(isObj).map((f) => { const row = byId.get(Number(f.id)) || {};
+      return { id: f.id, name: rowName(Object.assign({ id: f.id }, row)), creatorId: row.creator_id || null, version: row.version == null ? null : row.version, code: String(f.code || 'error'),
+               reason: trim(f.reason) || 'The server refused this candidate.', count: f.count == null ? null : Number(f.count), assets: Array.isArray(f.assets) ? f.assets : null }; });
+    const hasMore = r.has_more === true;
+    let text; let level;
+    if (!approved && !failed.length) { text = 'Nothing was approved.'; level = 'warn'; }
+    else if (!failed.length) { text = plural(approved, 'candidate') + ' approved.'; level = 'ok'; }
+    else { text = approved + ' approved, ' + failed.length + ' failed.'; level = approved ? 'warn' : 'error'; }
+    if (hasMore) { text += ' More candidates are waiting; use Approve all again.'; if (level === 'ok') level = 'warn'; }
+    return { level, text, approved, hasMore, failed };
+  }
 
   // ------------------------------------------------------------------ contributor administration (0046). The server decides; these only prepare the dialogs.
   // Name: the same shape as the server rule (trim, spaces collapse, 1..120) so the dialog can say so before a request. The server cleans control characters too.
@@ -336,7 +379,7 @@
     isMissingRpcError, isForbiddenError, describeRpcError,
     checkFile, parseImportText,
     classBadge, blockedText, warningText, refusalText, validatorErrors, importOutcome,
-    lifecycleText, checkName, deletePlan, contributorBackupFileName, statusBadge, importStatusBadge, datasetActions, pageInfo,
+    lifecycleText, APPROVE_ALL_MAX, APPROVE_ALL_MISSING, approveAllArgs, approveAllPreview, approveAllOutcome, checkName, deletePlan, contributorBackupFileName, statusBadge, importStatusBadge, datasetActions, pageInfo,
     parseHosts, parseSettingsForm, accessReasonText, accessBadge, overrideInfo, requestBadge, parseExpiry, accessSettingsParams,
     safeFileName, planBackupParts, buildBundleText, backupFileName, categoryRows,
   };

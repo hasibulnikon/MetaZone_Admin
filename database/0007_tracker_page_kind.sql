@@ -1,3 +1,6 @@
+-- MetaZone V8 clean migration list. Copied unchanged.
+-- Built from old migration 0007. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
+
 -- MetaZone v0.9.9.5 / migration 0007 -- Adobe Tracker joins the page-access check.
 -- Run once in the Supabase SQL editor AFTER 0001-0006. Safe to re-run (create or replace).
 -- Optional for the app: a server without 0007 simply does not page-check kind 'tracker' (the app keeps working,

@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const ROOT = process.env.MZ_ADMIN_ROOT || path.join(__dirname, '..');
-const FILE = '0026_removed_providers_models_archive.sql';
+const FILE = '0019_removed_providers_models_archive.sql';
 const raw = fs.readFileSync(path.join(ROOT, 'database', FILE), 'utf8');
 const sql = raw.replace(/--[^\n]*/g, '');
 const low = sql.toLowerCase();
@@ -18,7 +18,7 @@ function body(fn, text = sql) { const a = text.indexOf(`function public.${fn}(`)
 
 test('0026 is the next migration after 0025, one transaction, balanced, with safety stops', () => {
   const names = fs.readdirSync(path.join(ROOT, 'database')).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort();
-  const i = names.indexOf(FILE); assert.ok(i > 0 && names[i - 1].startsWith('0025_'));
+  const i = names.indexOf(FILE); assert.ok(i > 0 && names[i - 1].startsWith('0018_'));
   assert.ok(/^\s*begin;/m.test(low) && /commit;\s*$/.test(low.trim()));
   assert.equal(sql.split('$$').length % 2, 1, 'dollar quotes balanced');
   assert.equal(sql.split('(').length, sql.split(')').length, 'parentheses balanced');

@@ -84,7 +84,7 @@ const SC = {
   await run('migration 0016 missing: clear messages, no fake success, rest of Pages still renders', async () => {
     const { page, errors } = await open('missing');
     assert.match(await page.$eval('#register-page-card', (e) => e.innerText), /0016/);
-    assert.equal(await page.$eval('#page-rows tr[data-page="meta"] [data-col="nav"]', (e) => e.innerText.trim()), 'needs 0016');
+    assert.equal(await page.$eval('#page-rows tr[data-page="meta"] [data-col="nav"]', (e) => e.innerText.trim()), 'needs 0013');
     await page.fill('#reg-key', 'zz_new'); await page.fill('#reg-label', 'N'); await page.click('[data-act="register-page"]'); await page.waitForTimeout(200);
     assert.match(await page.$eval('#reg-msg', (e) => e.innerText), /0016.*not applied/); assert.deepEqual(errors, []); await page.close();
   });

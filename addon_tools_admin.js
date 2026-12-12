@@ -63,6 +63,7 @@
       kids.push(h('div', { class: 'toolbar' }, h('h2', {}, 'Addon Tools'),
         h('span', { class: 'seg', role: 'group', 'aria-label': 'View' }, [['tools', 'Tools'], ['developer', 'Developer Options'], ['audit', 'Audit log'], ['key', 'Signing key']].map(([v, l]) => h('button', { type: 'button', class: v === view ? 'on' : '', 'data-view': v, onclick: () => { view = v; if (v === 'tools') sel = null; if (v === 'developer') devLoad(); if (v === 'key') checkKey(); else draw(); } }, l, v === 'developer' && dev.summary && dev.summary.count ? h('span', { class: 'badge premium at-count', title: 'Pending access requests' }, String(dev.summary.count)) : null))),
         btn('Refresh', async () => { await reload(); toast('Reloaded.'); }, 'small', { id: 'at-refresh' }),
+        btn('Clean leftover files', leftoverDialog, 'small', { id: 'at-cleanup', title: 'Find files in storage that no release uses and remove the ones you select' }),
         btn('New tool', () => toolDialog(null), '', { id: 'at-new' }), btn('Upload release', () => publishDialog(sel), 'primary', { id: 'at-upload' })));
       kids.push(note('Addon Tools: a ZIP + a signed release. Users install the tool from the Add-on page and open it in a tab.', 'hint'));
       const ntc = view !== 'developer' ? L.developerRequestNotice(dev.summary) : null;           // Part 13: new-request notice (names the user, opens the request)
@@ -70,7 +71,7 @@
       if (view === 'key') kids.push(keyInfoState ? keyPanel() : spin('Checking the signing key…'));
       else if (view === 'developer') kids.push(developerPanel());
       else if (loadError) kids.push(h('div', { class: 'panel' }, h('h3', {}, loadError.kind === 'missing' ? 'Not installed on this server' : 'Could not load'),
-        h('p', { class: 'warn' }, loadError.text), loadError.kind === 'missing' ? note('Apply migration 0032_addon_tools.sql to this Supabase project (test project first), then reload.') : null,
+        h('p', { class: 'warn' }, loadError.text), loadError.kind === 'missing' ? note('Apply migration 0022_addon_tools.sql to this Supabase project (test project first), then reload.') : null,
         btn('Try again', reload)));
       else if (view === 'audit') kids.push(auditPanel(null));
       else if (sel && tool()) kids.push(detail(tool()));
@@ -225,6 +226,70 @@
       return close;
     }
 
+    // ---------------------------------------------------------------- clean leftover files (Part 9, v1.0.2)
+    // Lists the addon-tools bucket, compares it with the storage_path of every release (read fresh, twice: when scanning and again right before removing),
+    // shows the files no release uses and removes only the ones the admin ticks. Nothing is removed automatically; files that are very new, or of unknown age,
+    // are shown but cannot be ticked (a publish may be between its upload and its registration). Incomplete lists offer nothing.
+    function leftoverDialog() {
+      let scan = null; let working = false; const picked = new Set(); let closeIt = () => {};
+      const out = h('div', { id: 'at-leftover' });
+      const freshRegistry = async () => L.registeredPaths(L.parseTools(await rpc('admin_addon_tools_list')));
+      function paint(state) {
+        if (state.loading) { out.replaceChildren(spin(state.text || 'Reading storage and the release list…')); return; }
+        if (state.error) { out.replaceChildren(h('p', { class: 'warn', id: 'at-left-error' }, state.error), h('div', { class: 'row' }, btn('Try again', load, 'small')));  return; }
+        const rows = scan.stale.map((f) => {
+          const cb = h('input', { type: 'checkbox', 'data-path': f.path, disabled: !f.selectable, ...(picked.has(f.path) ? { checked: true } : {}),
+            onchange: (e) => { if (e.target.checked) picked.add(f.path); else picked.delete(f.path); paint({}); } });
+          return h('li', { class: 'at-left-row', 'data-path': f.path }, h('label', {}, cb, ' ', h('code', {}, f.path)),
+            h('span', { class: 'hint' }, ' · ' + L.fmtBytes(f.size) + (f.at ? ' · ' + fmt(f.at) : '')), f.selectable ? null : badge('too new to remove', 'premium'));
+        });
+        const n = picked.size;
+        out.replaceChildren(...[                                                  // replaceChildren() would print a null argument as the text "null"
+          h('p', { id: 'at-left-summary' }, `${scan.total} file${scan.total === 1 ? '' : 's'} in storage · ${scan.registeredCount} used by releases · ${scan.stale.length} leftover`),
+          scan.truncated ? h('div', { class: 'at-warnbox' }, `Only the first ${L.LEFTOVER_MAX_FILES} files were checked; scan again after removing some.`) : null,
+          scan.stale.length ? h('div', {}, h('p', { class: 'hint' }, 'These files are in storage but no release uses them. Tick the ones to remove. Nothing is removed until you confirm.'),
+            h('ul', { class: 'at-paths at-left-list', id: 'at-left-list' }, rows),
+            scan.recent ? note(`${scan.recent} file${scan.recent === 1 ? ' is' : 's are'} newer than ${Math.round(L.LEFTOVER_MIN_AGE_MS / 60000)} minutes (or of unknown age) and cannot be ticked yet: a publish may still be registering. Scan again later.`, 'hint') : null)
+            : note('No leftover files. Every file in storage belongs to a release.', 'hint'),
+          h('div', { class: 'row' },
+            scan.stale.length ? btn('Select all', () => { scan.stale.forEach((f) => { if (f.selectable) picked.add(f.path); }); paint({}); }, 'small', { id: 'at-left-all', disabled: !scan.selectable }) : null,
+            scan.stale.length ? btn('Clear', () => { picked.clear(); paint({}); }, 'small', { id: 'at-left-none', disabled: !n }) : null,
+            btn('Scan again', load, 'small', { id: 'at-left-rescan' }),
+            scan.stale.length ? btn(n ? `Remove ${n} selected` : 'Remove selected', confirmRemove, 'small danger', { id: 'at-left-remove', disabled: !n }) : null)].filter(Boolean));
+      }
+      async function load() {
+        picked.clear(); scan = null; paint({ loading: true });
+        let reg; try { reg = await freshRegistry(); } catch (e) { paint({ error: 'The release list could not be read, so nothing is offered for removal. ' + L.describeRpcError(e.message).text }); return; }
+        const listing = await L.listBucketFiles((dir, o) => ctx.sb.storage.from(L.BUCKET).list(dir, o));
+        if (!listing.ok) { paint({ error: 'Storage could not be listed completely (' + listing.error + '), so nothing is offered for removal.' }); return; }
+        scan = { ...L.leftoverScan(listing.files, reg), total: listing.files.length, truncated: listing.truncated };
+        paint({});
+      }
+      function confirmRemove() {
+        const paths = [...picked]; if (!paths.length || working) return;
+        modal(`Remove ${paths.length} leftover file${paths.length === 1 ? '' : 's'}?`, h('div', { id: 'at-left-confirm' },
+          h('p', {}, 'These files are in storage but no release uses them. They will be deleted from storage. No release, tool or other database record is changed. A file that a release uses by now is skipped.'),
+          h('ul', { class: 'at-paths' }, paths.map((p) => h('li', {}, h('code', {}, p))))),
+        [{ label: 'Cancel', run: (c) => c() }, { label: 'Remove files', cls: 'danger', run: async (c) => { c(); await doRemove(paths); } }]);
+      }
+      async function doRemove(paths) {
+        working = true; setBusy(true); paint({ loading: true, text: 'Checking the release list again, then removing…' });
+        try {
+          let reg = null; try { reg = await freshRegistry(); } catch (_e) { reg = null; }
+          if (!reg) toast('The release list could not be read again, so nothing was removed.', true);
+          else {
+            const plan = L.leftoverDeletion(paths, scan, reg);
+            const r = plan.paths.length ? await removeFiles(plan.paths) : { removed: 0, gone: 0, failed: [] };
+            const m = L.leftoverResultText({ ...r, nowRegistered: plan.nowRegistered }); toast(m.text, m.error);
+          }
+        } finally { working = false; setBusy(false); }
+        await load();
+      }
+      closeIt = modal('Clean leftover files', h('div', {}, note('Storage is not touched by database resets, so uploaded files can stay behind. This lists the files that no release uses.', 'hint'), out),
+        [{ label: 'Close', run: (c) => { if (!working) c(); else return true; } }], () => !working);
+      load();
+    }
+
     function forceUpdatePanel(t) {
       const cur = L.currentRelease(t);
       const v = h('input', { type: 'text', id: 'at-force-version', placeholder: cur ? 'e.g. ' + cur.version : '1.2.3', value: t.force_update_below || '', maxlength: '30', style: 'width:140px' });
@@ -368,8 +433,8 @@
     // state shown is what the server answered (re-read after each change), never a guess.
     const dev = { q: '', found: [], states: {}, list: null, settings: null, error: null, searching: '', seq: 0,
       req: { filter: 'pending', list: null, error: null, seq: 0, focus: null }, summary: null };          // Part 13: access requests + the pending notice
-    const DEV_MISSING = 'The Developer Import database functions are not installed on this server. Apply migrations 0035_addon_tools_developer_import_permission.sql and 0036_addon_tools_developer_options_access.sql (test project first), then reload.';
-    const REQ_MISSING = 'The access-request functions are not installed on this server. Apply migrations 0037_addon_tools_developer_access_requests.sql and 0038_addon_tools_developer_request_admin.sql (test project first), then reload.';
+    const DEV_MISSING = 'The Developer Import database functions are not installed on this server. Apply migrations 0025_addon_tools_developer_import_permission.sql and 0026_addon_tools_developer_options_access.sql (test project first), then reload.';
+    const REQ_MISSING = 'The access-request functions are not installed on this server. Apply migrations 0027_addon_tools_developer_access_requests.sql and 0028_addon_tools_developer_request_admin.sql (test project first), then reload.';
     const reqError = (e) => (L.isMissingRpcError(e.message) ? { kind: 'missing', text: REQ_MISSING } : L.describeRpcError(e.message));
     const devError = (e) => (L.isMissingRpcError(e.message) ? { kind: 'missing', text: DEV_MISSING } : L.describeRpcError(e.message));
     // One search box for the life of the screen: draw() rebuilds the page, so the box is re-attached and keeps its focus / caret (devDraw).
@@ -668,7 +733,7 @@
         if (d.uncertain) parts.push(note('Not known whether the release was registered. The list has been reloaded: check the Releases tab before uploading again. Nothing was deleted.', 'warn'));
         const row = [btn('Back', again, 'primary')];
         if (d.orphan && d.canRecover) {
-          parts.push(note('The package file was uploaded but is not registered. You can remove that leftover file (only possible when no release uses it).', 'warn'));
+          parts.push(note(d.stale ? 'That file is left over from an earlier upload (for example from before a database reset) and no release uses it. Nothing was overwritten or deleted. Remove it, then upload again.' : 'The package file was uploaded but is not registered. You can remove that leftover file (only possible when no release uses it).', 'warn'));
           row.push(btn('Remove uploaded file', () => recover(d, v), 'danger', { id: 'at-pub-recover' }));
         }
         row.push(btn('Close', () => closeIt()));
@@ -679,7 +744,7 @@
         modal('Remove the uploaded file?', h('p', {}, `Deletes ${d.orphan.path} from storage. The server refuses if any release uses it. No release or database record is changed.`), [{ label: 'Cancel', run: (c) => c() }, { label: 'Remove file', cls: 'danger', run: async (c) => {
           try {
             const r = await L.edgeJson(await edgeDeps(), L.recoverRequest(v.tool_id, ver));
-            if (r.ok) { toast(r.body.result === 'already_missing' ? 'The file was already gone.' : 'Uploaded file removed.'); c(); again(); }
+            if (r.ok) { toast(r.body.result === 'already_missing' ? 'The file was already gone. You can upload again.' : 'Uploaded file removed. You can upload again.'); c(); again(); }
             else { toast(L.describeEdgeFailure(r).title, true); return true; }
           } catch (e) { toast(e.message, true); return true; }
         } }]);

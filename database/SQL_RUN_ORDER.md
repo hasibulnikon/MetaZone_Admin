@@ -1,8 +1,12 @@
 # SQL run order (V8)
 
+> **Storage is not touched by SQL.** A database reset also needs the `addon-tools` bucket emptied in the Supabase Dashboard, otherwise re-uploading a tool version fails as a duplicate.
+>
+> Working SQL: `MetaZone_App/supabase/migrations/` and `MetaZone_Admin/database/` (identical copies). `_archive_pre_v8/` is history only, never run it.
+
 Pick ONE path.
 
-**A. Live database (the old chain is already applied):** run `V8_00_REMOVE_OLD.sql` once. It removes the old add-on system, Upcoming Features and API Provider Announcements and prints one result row (`old_tables_left`, `old_functions_left`, `addon_page_rows_left` must be 0). If it prints a NOTICE about the bucket `addons`, empty and delete that bucket in Dashboard -> Storage. Then run the four small additive files after it, in this order: `0038_addon_tools_delete_tool.sql`, `0039_addon_tools_page_and_labels.sql`, `0040_global_switch_order_shortcuts.sql`, `0041_addon_tools_publish_update.sql` (each re-runnable).
+**A. Live database (the old chain is already applied):** run `V8_00_REMOVE_OLD.sql` once. It removes the old add-on system, Upcoming Features and API Provider Announcements and prints one result row (`old_tables_left`, `old_functions_left`, `addon_page_rows_left` must be 0). If it prints a NOTICE about the bucket `addons`, empty and delete that bucket in Dashboard -> Storage. Then run the four small additive files after it, in this order: `0038_addon_tools_delete_tool.sql`, `0039_addon_tools_page_and_labels.sql`, `0040_global_switch_order_shortcuts.sql`, `0041_addon_tools_publish_update.sql` (each re-runnable). Then `0042_unified_search_keyword_tags.sql`, `0043_unified_search_keyword_query.sql`, `0044_unified_search_approve_all.sql` and `0045_addon_tools_deleted_ids.sql` (v1.0.2, re-runnable).
 
 **B. New / reset database:** run the files below in order, once each.
 
@@ -49,6 +53,10 @@ Pick ONE path.
 | [ ] | 0039 | `0039_addon_tools_page_and_labels.sql` | Add-on page row (Everyone ON, Free OFF, Premium ON) + page names (Generate (Metadata), Generate (Prompt), Prompt Tool, Batch Generation, Adobe Tracker). Also run it on a live database after `V8_00_REMOVE_OLD.sql`. |
 | [ ] | 0040 | `0040_global_switch_order_shortcuts.sql` | Global Switch: `global_off` flag in `admin_list_pages` / `admin_get_user_pages`; page order Generate (Metadata), Generate (Prompt), Embed, ...; removes the Admin Dashboard-shortcut functions (stored data kept). Also run it on a live database after 0039. |
 | [ ] | 0041 | `0041_addon_tools_publish_update.sql` | Addon Tools: "Update tool" in one transaction (make the new release current + optional forced-update floor; refuses a lower version). Also run it on a live database after 0040. |
+| [ ] | 0042 | `0042_unified_search_keyword_tags.sql` | v1.0.2: searched keywords of library assets + `admin_unified_keyword_tag()`. Run it before using keyword import in the Admin. |
+| [ ] | 0043 | `0043_unified_search_keyword_query.sql` | v1.0.2: `unified_library_query` filters by searched keyword and returns `searched_keywords` per asset. |
+| [ ] | 0044 | `0044_unified_search_approve_all.sql` | v1.0.2 Part 6A: `admin_unified_dataset_approve_all()` approves every candidate dataset (oldest first, each one replaces the contributor's active data, one failure does not stop the rest). Needed by the Admin "Approve all" button (Part 6B). |
+| [ ] | 0045 | `0045_addon_tools_deleted_ids.sql` | v1.0.2 Part 8: `addon_tools_deleted_ids()` tells the app which installed tools were DELETED from the catalog (vs. only access removed), so it can remove them from the PC automatically. Without it nothing is auto-removed (the Uninstall button still works). |
 
 Numbers written inside the files ("Run AFTER 0031", "needs 0013") are the OLD numbers; the file name and this table are the new order.
 

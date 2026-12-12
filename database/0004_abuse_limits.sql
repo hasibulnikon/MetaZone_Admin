@@ -1,3 +1,6 @@
+-- MetaZone V8 clean migration list. Copied unchanged.
+-- Built from old migration 0004. Old add-on system, Upcoming Features, API Provider Announcements and their bookkeeping are not part of this list.
+
 -- MetaZone v0.9.9.2 -- 0004: abuse limits that protect the free-tier database (500 MB) from a modified client.
 -- Run AFTER 0003, once. Behaviour for normal use is unchanged.
 --   * at most 20 open (unclosed, unexpired) reservations per user
