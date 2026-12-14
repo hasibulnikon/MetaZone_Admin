@@ -120,8 +120,12 @@
   /** Why a removed model cannot be restored right now (null = it can). A model is restored without changing its provider, so the provider must be active. */
   const restoreModelBlocked = (m) => (m && m.provider_archived ? `Restore provider ${m.provider} first` : null);
   const originalStatus = (x) => (x && x.enabled ? 'On' : 'Off');
+  /** V5 Part 27 permanent delete: the typed box must equal the provider key / model id (trim only, exact case: keys are case-sensitive). */
+  const purgeWordOk = (expected, typed) => !!String(expected == null ? '' : expected) && String(typed == null ? '' : typed).trim() === String(expected);
+  /** What a permanent provider delete removes, for the confirmation text (counts come from the Removed list the server sent). */
+  function purgeProviderPlan(p) { const ms = (p && p.models) || []; return { models: ms.length, ids: ms.map((m) => m.id), packages: Number(p && p.package_count) || 0 }; }
 
-  const api = { matchesRemoved, filterRemoved, isRemovedProviderKey, isRemovedModelId, restoreProviderPlan, restoreModelBlocked, originalStatus, JOB_STATES, STATE_LABEL, fmtSize, forceProviderBlocked, previewLines, canCancelJob, canRollbackJob, jobSummary, MAX_UNPACKED_BYTES, statusLabel, sha256Hex, storagePath, parseReport, checkUpload, canTest, canPublish, canRetire, canDeletePackage, canDeleteProvider, effective, validKey, MAX_BYTES };
+  const api = { matchesRemoved, filterRemoved, isRemovedProviderKey, isRemovedModelId, restoreProviderPlan, restoreModelBlocked, originalStatus, purgeWordOk, purgeProviderPlan, JOB_STATES, STATE_LABEL, fmtSize, forceProviderBlocked, previewLines, canCancelJob, canRollbackJob, jobSummary, MAX_UNPACKED_BYTES, statusLabel, sha256Hex, storagePath, parseReport, checkUpload, canTest, canPublish, canRetire, canDeletePackage, canDeleteProvider, effective, validKey, MAX_BYTES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.ProviderLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

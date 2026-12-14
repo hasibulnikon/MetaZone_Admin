@@ -57,6 +57,7 @@ Pick ONE path.
 | [ ] | 0043 | `0043_unified_search_keyword_query.sql` | v1.0.2: `unified_library_query` filters by searched keyword and returns `searched_keywords` per asset. |
 | [ ] | 0044 | `0044_unified_search_approve_all.sql` | v1.0.2 Part 6A: `admin_unified_dataset_approve_all()` approves every candidate dataset (oldest first, each one replaces the contributor's active data, one failure does not stop the rest). Needed by the Admin "Approve all" button (Part 6B). |
 | [ ] | 0045 | `0045_addon_tools_deleted_ids.sql` | v1.0.2 Part 8: `addon_tools_deleted_ids()` tells the app which installed tools were DELETED from the catalog (vs. only access removed), so it can remove them from the PC automatically. Without it nothing is auto-removed (the Uninstall button still works). |
+| [ ] | 0046 | `0046_removed_ai_catalog_purge.sql` | V5 Part 27: permanent Delete for Removed Providers & Models (`admin_purge_removed_ai_provider`, `admin_purge_removed_ai_model`; Admin only, archived rows only). Run it before using the new Delete buttons; without it they show a clear message and change nothing. |
 
 Numbers written inside the files ("Run AFTER 0031", "needs 0013") are the OLD numbers; the file name and this table are the new order.
 

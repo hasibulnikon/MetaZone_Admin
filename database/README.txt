@@ -51,3 +51,4 @@ No.   Old file        Creates / changes                                         
 0043  (new)           v1.0.2: unified_library_query filter by searched keyword.  [needs: 0035, 0042]
 0044  (new)           v1.0.2: admin_unified_dataset_approve_all (Approve All for the Review queue; server only).  [needs: 0033]
 0045  (new)           v1.0.2: addon_tools_deleted_ids (which installed tools were deleted from the catalog; app auto-removal).  [needs: 0022]
+0046  (new)           V5 Part 27: admin_purge_removed_ai_provider / admin_purge_removed_ai_model (permanent Delete in Removed Providers & Models).  [needs: 0019]

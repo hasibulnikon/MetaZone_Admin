@@ -50,7 +50,7 @@
     const close = () => { document.removeEventListener('keydown', onKey); ov.remove(); };
     const onKey = (e) => { if (e.key === 'Escape' && (!canClose || canClose())) close(); };
     const foot = h('div', { class: 'foot' }, buttons.map((b) => h('button', {
-      class: 'btn ' + (b.cls || ''), type: 'button',
+      class: 'btn ' + (b.cls || ''), type: 'button', id: b.id || null, disabled: b.disabled ? true : null,      // V5 Part 26: optional id / starts-disabled (used by typed-word gates)
       onclick: async (ev) => { ev.target.disabled = true; try { const keep = await b.run(close); if (keep === true) ev.target.disabled = false; } catch (e) { ev.target.disabled = false; } },
     }, b.label)));
     const ov = h('div', { class: 'overlay', role: 'dialog' }, h('div', { class: 'modal' }, h('h2', {}, title), body, foot));
@@ -719,16 +719,27 @@
       modal('Default providers restored', body, [{ label: 'OK', cls: 'primary', run: (c) => c() }]);
     }
     function restoreDefaults() {
-      modal('Restore default providers?', h('div', {},
+      // V5 Part 26: typed gate. Restore stays disabled until the box holds "restore" (trim, any case). Cancel is the default focus; Esc / click outside only close.
+      const typed = h('input', { type: 'text', id: 'ai-restore-confirm', placeholder: 'Type restore to enable the button', style: 'width:100%', autocomplete: 'off' });
+      const gateOk = () => typed.value.trim().toLowerCase() === 'restore';
+      const closeDlg = modal('Restore default providers?', h('div', {},
+        h('p', { class: 'warn', id: 'ai-restore-warning' }, 'Warning: this changes the live provider and model list. Default providers and models missing from the catalogue will be added back, which can disturb a carefully arranged working list. Only continue if you really want that.'),
         h('p', {}, 'The original default providers (OpenRouter, Gemini, Mistral, Groq, Cerebras, OpenAI, Claude, Grok) and their default models that are missing from this catalogue will be added back, with their original settings.'),
         h('p', {}, 'Providers and models that already exist stay exactly as they are: nothing is overwritten, re-enabled or removed, and custom providers, custom models and provider packages are untouched. Default models you removed from a provider that still exists are added back too.'),
-        h('p', { class: 'hint' }, 'Safe to repeat: it never creates duplicates. Users’ API keys are not involved.')), [
-        { label: 'Cancel', run: (c) => c() },
-        { label: 'Restore', cls: 'primary', run: async (c) => {
+        h('p', { class: 'hint' }, 'Safe to repeat: it never creates duplicates. Users’ API keys are not involved.'),
+        h('div', { class: 'field' }, h('label', {}, 'Type ', h('b', {}, 'restore'), ' to confirm'), typed)), [
+        { label: 'Cancel', id: 'ai-restore-cancel', run: (c) => c() },
+        { label: 'Restore', id: 'ai-restore-go', cls: 'danger', disabled: true, run: async (c) => {
+          if (!gateOk()) return true;                                  // never act without the word, whatever enabled the button
           const r = await act(() => rpc('admin_restore_default_ai_catalog'));
           if (r && Array.isArray(r.catalog)) list = r.catalog; else { try { list = await rpc('admin_list_ai_catalog'); } catch (e) { /* keep what is shown */ } }
           c(); draw(); restoreSummary(r);
         } }]);
+      const go = document.getElementById('ai-restore-go');
+      typed.addEventListener('input', () => { go.disabled = !gateOk(); });
+      typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (gateOk() && !go.disabled) go.click(); } });   // Enter on an empty / wrong box does nothing
+      setTimeout(() => { const c = document.getElementById('ai-restore-cancel'); if (c) c.focus(); }, 60);   // modal() focuses the first input after 30 ms; the default focus here is Cancel
+      return closeDlg;
     }
 
     // Force Update: preview first (target, version, size, summary), then an explicit confirmation. The server refuses a push whose confirmation value
@@ -1185,6 +1196,38 @@
           try { const r = await act(() => rpc('admin_restore_ai_model', { p_provider: m.provider, p_model: m.id }), null); list = r.catalog || list; if (r.removed) removed = r.removed; toast(r.already_active ? `${m.id} was already active - nothing changed` : `${m.id} restored`); c(); draw(); } catch (e) { return true; }
         } }]);
     }
+    // V5 Part 27: permanent Delete from the Removed list (migration 0046). Typed gate = the provider key / model id; Cancel is the default focus; Esc / click outside only close.
+    // The server refuses anything that is not in the archive. Package files of a deleted provider are removed from storage afterwards (a failure only leaves unused files).
+    function purgeDialog(kind, item) {
+      const isP = kind === 'provider', word = isP ? item.provider : item.id, plan = isP ? PL.purgeProviderPlan(item) : null;
+      const typed = h('input', { type: 'text', id: 'ai-purge-typed', class: 'input', style: 'width:100%', autocomplete: 'off', placeholder: 'Type ' + word + ' to enable the button' });
+      const gateOk = () => PL.purgeWordOk(word, typed.value);
+      const what = isP
+        ? `${item.title} (${item.provider}) will be deleted for good, together with ${plural(plan.models, 'removed model', 'removed models')}${plan.models ? ' (' + plan.ids.join(', ') + ')' : ''}, ${plan.packages ? plural(plan.packages, 'package', 'packages') + ' and their files in storage, ' : ''}its force-update history and its On/Off switches.`
+        : `${item.label} (${item.id}) of ${item.provider} will be deleted for good, with its On/Off switch.`;
+      const closeDlg = modal(isP ? `Delete ${item.provider} permanently?` : `Delete model ${item.id} permanently?`, h('div', { id: 'ai-purge-confirm' },
+        h('p', { class: 'warn', id: 'ai-purge-warning' }, 'Warning: this cannot be undone. It cannot be restored afterwards.'),
+        h('p', {}, what),
+        h('p', { class: 'hint' }, 'Not touched: users’ API keys and preferences, packages already installed on users’ computers, and every active provider and model. The same key can be added again later as a new one.'),
+        h('div', { class: 'field' }, h('label', {}, 'Type ', h('b', {}, word), ' to confirm'), typed)), [
+        { label: 'Cancel', id: 'ai-purge-cancel', run: (c) => c() },
+        { label: 'Delete permanently', id: 'ai-purge-go', cls: 'danger', disabled: true, run: async (c) => {
+          if (!gateOk()) return true;                                     // never act without the word, whatever enabled the button
+          let r;
+          try { r = await rpc(isP ? 'admin_purge_removed_ai_provider' : 'admin_purge_removed_ai_model', isP ? { p_key: item.provider } : { p_provider: item.provider, p_model: item.id }); }
+          catch (e) { toast(/could not find the function|schema cache/i.test(e.message) ? 'Permanent delete needs migration 0046 on the server' : e.message, true); return true; }
+          list = r.catalog || list; if (r.removed) removed = r.removed;
+          let note = '';
+          const paths = (r.storage_paths || []).filter(Boolean);
+          if (paths.length) { let bad = false; try { const x = await bucket().remove(paths); bad = !!(x && x.error); } catch (e) { bad = true; } if (bad) note = ' (some package files could not be removed from storage; nothing reads them)'; }
+          toast(`${word} deleted permanently${note}`); c(); draw();
+        } }]);
+      const go = document.getElementById('ai-purge-go');
+      typed.addEventListener('input', () => { go.disabled = !gateOk(); });
+      typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (gateOk() && !go.disabled) go.click(); } });
+      setTimeout(() => { const c = document.getElementById('ai-purge-cancel'); if (c) c.focus(); }, 60);
+      return closeDlg;
+    }
     function removedPanel() {
       const body = h('div', { id: 'ai-removed-body' });
       const tabBtn = (key, label, n) => h('button', { class: 'btn small' + (rmTab === key ? ' primary' : ''), id: 'ai-rm-tab-' + key, 'data-rm-tab': key, onclick: () => { rmTab = key; drawBody(); syncTabs(); } }, `${label} (${n})`);
@@ -1201,7 +1244,7 @@
               h('td', {}, h('b', {}, p.title), p.hidden ? h('span', { class: 'badge', style: 'margin-left:6px' }, 'Hidden') : null), h('td', {}, h('code', {}, p.provider)),
               h('td', { title: (p.models || []).map((m) => m.id).join(', ') }, String((p.models || []).length)),
               h('td', {}, h('span', { class: 'badge' + (p.enabled ? ' ok' : '') }, PL.originalStatus(p))), h('td', {}, fmtShort(p.archived_at)),
-              h('td', { class: 'actions' }, h('button', { class: 'btn small primary', 'data-act': 'restore-provider', onclick: () => restoreProviderDialog(p) }, 'Restore'))))))) : empty((removed.providers || []).length ? 'No removed provider matches the search.' : 'No removed providers.'));
+              h('td', { class: 'actions' }, h('button', { class: 'btn small primary', 'data-act': 'restore-provider', onclick: () => restoreProviderDialog(p) }, 'Restore'), ' ', h('button', { class: 'btn small danger', 'data-act': 'purge-provider', title: 'Delete permanently (cannot be restored)', onclick: () => purgeDialog('provider', p) }, 'Delete'))))))) : empty((removed.providers || []).length ? 'No removed provider matches the search.' : 'No removed providers.'));
         } else {
           const rows = PL.filterRemoved(removed.models, rmQuery);
           body.replaceChildren(rows.length ? h('div', { class: 'tablewrap' }, h('table', { id: 'ai-removed-models' }, h('thead', {}, h('tr', {}, ['Model', 'Model ID', 'Provider', 'Original status', 'Removed', ''].map((x) => h('th', {}, x)))),
@@ -1209,12 +1252,12 @@
               h('td', {}, h('b', {}, m.label)), h('td', {}, h('code', {}, m.id)),
               h('td', {}, m.provider_title, ' ', h('code', {}, m.provider), m.provider_archived ? h('span', { class: 'badge suspended', style: 'margin-left:6px' }, 'Provider removed') : null),
               h('td', {}, h('span', { class: 'badge' + (m.enabled ? ' ok' : '') }, PL.originalStatus(m))), h('td', {}, fmtShort(m.archived_at)),
-              h('td', { class: 'actions' }, h('button', { class: 'btn small primary', 'data-act': 'restore-model', disabled: !!why, title: why || 'Restore only this model', onclick: () => restoreModelDialog(m) }, 'Restore'))); })))) : empty((removed.models || []).length ? 'No removed model matches the search.' : 'No removed models.'));
+              h('td', { class: 'actions' }, h('button', { class: 'btn small primary', 'data-act': 'restore-model', disabled: !!why, title: why || 'Restore only this model', onclick: () => restoreModelDialog(m) }, 'Restore'), ' ', h('button', { class: 'btn small danger', 'data-act': 'purge-model', title: 'Delete permanently (cannot be restored)', onclick: () => purgeDialog('model', m) }, 'Delete'))); })))) : empty((removed.models || []).length ? 'No removed model matches the search.' : 'No removed models.'));
         }
       }
       syncTabs(); drawBody();
       return h('div', { id: 'ai-removed' }, h('div', { class: 'toolbar' }, h('h3', {}, 'Removed Providers & Models'), search),
-        h('p', { class: 'hint' }, 'Removing a provider or model never deletes it: it is kept here with its settings, models and packages, and can be restored at any time. Models that were removed together with a provider come back with it; models removed on their own are restored one by one.'),
+        h('p', { class: 'hint' }, 'Removing a provider or model never deletes it: it is kept here with its settings, models and packages, and can be restored at any time. Models that were removed together with a provider come back with it; models removed on their own are restored one by one. Delete removes an item for good and needs you to type its key.'),
         tabs, body);
     }
 

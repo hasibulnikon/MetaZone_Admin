@@ -1,5 +1,5 @@
 // v1.0.0 (7th Edition) browser smoke test: the REAL admin.js renders API Configuration against a stubbed Supabase client and the
-// "Restore Default Providers" button is exercised: confirm dialog, cancel = no call, confirm = ONE admin_restore_default_ai_catalog call with no parameters,
+// "Restore Default Providers" button is exercised: confirm dialog with the V5 Part 26 typed gate (`restore`), cancel = no call, confirm = ONE admin_restore_default_ai_catalog call with no parameters,
 // success summary with the counts, automatic refresh of the table from the returned catalogue, idempotent second click, error path. NOT SQL / RLS / a live project.
 //   NODE_PATH=$(npm root -g) PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node test_ui/restore_default_providers.smoke.js
 'use strict';
@@ -62,9 +62,25 @@ const SCENARIOS = {
       assert.equal(await restoreCalls(), 0, name + ': the dialog alone sends nothing');
       await dlg.locator('button', { hasText: 'Cancel' }).click(); await page.waitForTimeout(100);
       assert.equal(await page.locator('.overlay').count(), 0); assert.equal(await restoreCalls(), 0, name + ': Cancel sends nothing');
+      // V5 Part 26: typed gate. Warning text, box, Restore disabled, Cancel has the focus, Enter / Esc / click outside never restore
+      await page.click('#ai-restore-defaults'); await dlg.waitFor(); await page.waitForTimeout(120);
+      const go = page.locator('#ai-restore-go'), box = page.locator('#ai-restore-confirm');
+      assert.match(await dlg.innerText(), /Warning/); assert.equal(await box.count(), 1, 'typed box present');
+      assert.equal(await go.isDisabled(), true, 'Restore starts disabled');
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'ai-restore-cancel', 'default focus is Cancel');
+      await box.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(80);
+      assert.equal(await page.locator('.overlay').count(), 1, 'Enter on an empty box keeps the dialog open'); assert.equal(await restoreCalls(), 0, 'Enter on an empty box sends nothing');
+      for (const wrong of ['restor', 'restore now', 'yes', 'rest ore']) { await box.fill(wrong); assert.equal(await go.isDisabled(), true, 'disabled for "' + wrong + '"'); }
+      await box.fill('restore'); assert.equal(await go.isDisabled(), false, '"restore" enables it');
+      await box.fill('RESTORE '); assert.equal(await go.isDisabled(), false, '"RESTORE " (case + trailing space) enables it');
+      await box.fill(''); assert.equal(await go.isDisabled(), true, 'clearing disables it again');
+      await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+      assert.equal(await page.locator('.overlay').count(), 0, 'Esc closes'); assert.equal(await restoreCalls(), 0, 'Esc sends nothing');
+      await page.click('#ai-restore-defaults'); await dlg.waitFor(); await page.mouse.click(5, 5); await page.waitForTimeout(80);
+      assert.equal(await page.locator('.overlay').count(), 0, 'click outside closes'); assert.equal(await restoreCalls(), 0, 'click outside sends nothing');
       // confirm
       await page.click('#ai-restore-defaults'); await dlg.waitFor();
-      await dlg.locator('button', { hasText: /^Restore$/ }).click(); await page.waitForTimeout(250);
+      await box.fill('Restore'); await dlg.locator('button', { hasText: /^Restore$/ }).click(); await page.waitForTimeout(250);
       const sent = (await page.evaluate(() => window.__calls)).filter((c) => c.name === 'admin_restore_default_ai_catalog');
       assert.equal(sent.length, 1, name + ': exactly one RPC call'); assert.deepEqual(sent[0].params, {}, 'no parameters are sent');
       if (name === 'restore') {
@@ -75,7 +91,7 @@ const SCENARIOS = {
         assert.match(await page.locator('#ai-rows').innerText(), /openai\/gpt-oss-120b/, 'the manually added Groq model is still listed');
         await page.locator('.overlay button', { hasText: 'OK' }).click();
         // second click: idempotent summary
-        await page.click('#ai-restore-defaults'); await dlg.waitFor(); await dlg.locator('button', { hasText: /^Restore$/ }).click(); await page.waitForTimeout(250);
+        await page.click('#ai-restore-defaults'); await dlg.waitFor(); await page.locator('#ai-restore-confirm').fill('restore'); await page.keyboard.press('Enter'); await page.waitForTimeout(250);   // Enter works once the word is typed
         assert.match(await page.locator('#ai-restore-summary').innerText(), /Nothing to restore/);
         assert.equal(await page.locator('#ai-rows tr.prov').count(), 8, 'no duplicate rows');
         const writes = (await names()).filter((n) => /^admin_(upsert|delete|set)_/.test(n)); assert.deepEqual(writes, [], 'only the restore RPC writes anything');

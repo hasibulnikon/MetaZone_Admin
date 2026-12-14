@@ -31,3 +31,19 @@ test('a model under a removed provider cannot be restored first; others can; sta
   assert.equal(PL.restoreModelBlocked(removed.models[0]), null);
   assert.equal(PL.originalStatus({ enabled: true }), 'On'); assert.equal(PL.originalStatus({ enabled: false }), 'Off');
 });
+test('V5 Part 27: permanent-delete gate needs the exact key / id (trim only, case-sensitive); the plan counts what goes', () => {
+  assert.ok(PL.purgeWordOk('Groq', 'Groq') && PL.purgeWordOk('Groq', '  Groq '));
+  assert.ok(!PL.purgeWordOk('Groq', 'groq') && !PL.purgeWordOk('Groq', '') && !PL.purgeWordOk('Groq', 'Gro q') && !PL.purgeWordOk('Groq', null));
+  assert.ok(!PL.purgeWordOk('', '') && !PL.purgeWordOk(null, null), 'no expected word = never enabled');
+  assert.deepEqual(PL.purgeProviderPlan({ models: [{ id: 'a' }, { id: 'b' }], package_count: 2 }), { models: 2, ids: ['a', 'b'], packages: 2 });
+  assert.deepEqual(PL.purgeProviderPlan(null), { models: 0, ids: [], packages: 0 });
+});
+test('V5 Part 27: admin.js calls only the two purge RPCs, once each, behind the typed gate, and the SQL file matches', () => {
+  const fs = require('fs'); const root = process.env.MZ_ADMIN_ROOT || path.join(__dirname, '..');
+  const js = fs.readFileSync(path.join(root, 'admin.js'), 'utf8');
+  assert.equal([...js.matchAll(/admin_purge_removed_ai_provider/g)].length, 1); assert.equal([...js.matchAll(/admin_purge_removed_ai_model/g)].length, 1);
+  assert.ok(js.indexOf('PL.purgeWordOk(word, typed.value)') > 0 && /if \(!gateOk\(\)\) return true;[^]*?rpc\(isP \? 'admin_purge_removed_ai_provider'/.test(js), 'the word is re-checked before the call');
+  assert.ok(!/rpc\('admin_delete_ai_(provider|model)'/.test(js), 'the old delete RPCs are still not used');
+  const sql = fs.readFileSync(path.join(root, 'database', '0046_removed_ai_catalog_purge.sql'), 'utf8');
+  for (const f of ['admin_purge_removed_ai_provider(p_key text)', 'admin_purge_removed_ai_model(p_provider text, p_model text)']) assert.ok(sql.includes('function public.' + f), f);
+});
