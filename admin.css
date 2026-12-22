@@ -442,3 +442,5 @@ tr.row-off > td[data-col="global"], tr.row-off > td[data-col="page"] { opacity:1
 tr.row-off > td[data-col="page"] strong { opacity:.6; }
 .off-tag { margin-left:var(--sp-2); color:var(--text-faint); }
 .sub-h { margin:0 0 var(--sp-2); font-size:var(--fs-md); color:var(--text); font-weight:650; }
+/* v1.0.4: on a phone a toolbar's view switcher takes its own row and scrolls sideways (it was squeezed to a sliver, hiding its tabs). */
+@media (max-width:760px) { .toolbar .seg { flex:1 0 100%; min-width:0; overflow-x:auto; } .toolbar .seg button { flex:1 0 auto; white-space:nowrap; } }
