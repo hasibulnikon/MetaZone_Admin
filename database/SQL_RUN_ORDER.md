@@ -59,6 +59,8 @@ Pick ONE path.
 | [ ] | 0045 | `0045_addon_tools_deleted_ids.sql` | v1.0.2 Part 8: `addon_tools_deleted_ids()` tells the app which installed tools were DELETED from the catalog (vs. only access removed), so it can remove them from the PC automatically. Without it nothing is auto-removed (the Uninstall button still works). |
 | [ ] | 0046 | `0046_removed_ai_catalog_purge.sql` | V5 Part 27: permanent Delete for Removed Providers & Models (`admin_purge_removed_ai_provider`, `admin_purge_removed_ai_model`; Admin only, archived rows only). Run it before using the new Delete buttons; without it they show a clear message and change nothing. |
 | [ ] | 0047 | `0047_addon_tools_stock_browser_permissions.sql` | v1.0.5: lets the catalog accept the `market.browse` and `ai.image_prompt` permissions (Stock Browser). Also run it on a live database, then redeploy the `addon-tools-publish` Edge Function. Not needed for Developer (local) import. |
+| [ ] | 0048 | `0048_addon_tools_contrib_edit_permission.sql` | Addon Tools: the contrib.edit permission (META Editor). Run after 0047, then redeploy addon-tools-publish. |
+| [ ] | 0049 | `0049_addon_tools_ai_metadata_permission.sql` | Addon Tools: the ai.metadata permission (META Editor). Run after 0048, then redeploy addon-tools-publish. |
 
 Numbers written inside the files ("Run AFTER 0031", "needs 0013") are the OLD numbers; the file name and this table are the new order.
 
